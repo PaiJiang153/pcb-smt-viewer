@@ -115,6 +115,27 @@ async function smallBoard() {
   await page.close();
 }
 
+async function coincidentParts() {
+  const data = JSON.parse(await readFile(path.join(root, 'disp_kicad/pcb_data.json'), 'utf8'));
+  data.components[0].mpn = 'B';
+  data.components.push({ ...data.components[0], mpn: 'A' });
+  const input = path.join(root, 'stack.json');
+  async function rebuild() {
+    await writeFile(input, JSON.stringify(data));
+    execFileSync(process.env.PYTHON || 'python3', ['scripts/build_html.py', input, html, '--no-readme']);
+  }
+  await rebuild();
+  const page = await open();
+  await page.click('[data-d="R1"] input');
+  const before = await checkBoard(page, 'remaining', 3);
+  [data.components[0], data.components[3]] = [data.components[3], data.components[0]];
+  for (const pad of data.pads) if (pad.c === 0) pad.c = 3;
+  await rebuild();
+  await page.reload();
+  assert.deepEqual(await checkBoard(page, 'remaining', 3), before);
+  await page.close();
+}
+
 async function repeatedReferences() {
   const data = JSON.parse(await readFile(path.join(root, 'disp_kicad/pcb_data.json'), 'utf8'));
   const first = data.components[0];
@@ -304,6 +325,7 @@ try {
   await smallBoard();
   await revisedBoard();
   await repeatedReferences();
+  await coincidentParts();
   await copyFile(path.join(root, 'disp_easyeda_pro/Daaga1.3V_贴片定位图.html'), html);
   await layout(false);
   await layout(true);

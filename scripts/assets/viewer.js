@@ -37,9 +37,20 @@
   // first physical copy, even if the source rows are later reordered.
   const BY_KEY = new Map(COMPS.map(c => [c.d, null]));
   const collator = new Intl.Collator('en', { numeric: true });
+  function partSignature(c) {
+    const pads = c.pads.map(p => JSON.stringify(p, Object.keys(p).filter(k => k !== 'c').sort()));
+    return JSON.stringify([c.fp, c.value, c.val, c.comment, c.mpn, pads.sort()]);
+  }
+
+  function compareCoincident(a, b) {
+    const left = partSignature(a);
+    const right = partSignature(b);
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+
   const sorted = COMPS.slice().sort((a, b) =>
     cmpDes(a.d, b.d) || a.d.localeCompare(b.d) || a.side.localeCompare(b.side) ||
-    a.x - b.x || a.y - b.y || a.rot - b.rot);
+    a.x - b.x || a.y - b.y || a.rot - b.rot || compareCoincident(a, b));
   let copyNumber = 1;
   for (const c of sorted) {
     c.key = c.d;
