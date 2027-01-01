@@ -1469,7 +1469,7 @@
     const rows = [['位号', '层', '值', '型号', '封装', '板内X(mm)', '板内Y(mm)',
       '原始X(mm)', '原始Y(mm)', '旋转', '焊盘数', '已贴']];
     for (const c of exportParts()) {
-      rows.push([c.d, c.side === 'top' ? '顶层' : '底层', c.disp || '', c.comment || '',
+      rows.push([c.d, c.side === 'top' ? '顶层' : '底层', c.disp || '', c.group.model,
         c.fp || '', fmt(c.x - BOARD.x0, 3), fmt(c.y - BOARD.y0, 3),
         fmt(c.x, 3), fmt(c.y, 3), Number(((c.rot % 360 + 360) % 360).toFixed(3)),
         c.n, placed.has(c.d) ? '是' : '']);

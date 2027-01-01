@@ -132,9 +132,10 @@ async function revisedBoard() {
   assert.equal(await page.innerText('#ptext'), '0 / 3');
   await page.fill('#search', '1uf');
   const [row] = await checkBoard(page, 'filtered', 1);
-  assert.ok(row.includes(`1µF,"'=A1,""B""\rtest",`));
+  assert.ok(row.includes(`1µF,"'=中文,""电容""\n<img src=x>",`));
   assert.ok(row.endsWith(',-15.000,337.5,2,'));
   await page.click('#bom');
+  assert.deepEqual(await checkBoard(page, 'filtered', 1), [row]);
   await page.click('.next');
   await page.click('#dt-check');
   assert.ok(await page.isDisabled('.next'));
