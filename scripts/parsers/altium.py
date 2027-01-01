@@ -507,7 +507,7 @@ def build_data(pcb_path, sch_path, title=None, spur_trim=True, verbose=True):
                 warnings.append("SchDoc 解析失败：%s: %s" % (os.path.basename(path), exc))
         hit = 0
         for c, sheet in zip(comps, sheets):
-            path = paths.get(sheet, sch_path)
+            path = paths.get(sheet) if sheet else sch_path
             prm = params.get(path, {}).get(c["d"])
             if prm is None:
                 continue

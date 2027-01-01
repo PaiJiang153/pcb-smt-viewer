@@ -1,11 +1,14 @@
 """Exercise the public commands, including the legacy Altium entry point."""
+import io
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 KICAD = ROOT / "tests/fixtures/kicad/simple.kicad_pcb"
@@ -23,6 +26,35 @@ class ViewerCLI(unittest.TestCase):
         for backend in ("altium", "kicad", "easyeda_pro", "easyeda_std", "gerber"):
             self.assertRegex(formats, r"(?m)^\s+" + backend + r"\s")
         self.assertIn("--format", cli("altium2viewer.py", "--help"))
+
+    def test_altium_does_not_borrow_parameters_for_a_missing_named_sheet(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        from parsers import altium
+
+        # The available sheet has both references, but only R2 has no source
+        # sheet in the PCB record and can use the single-sheet fallback.
+        rows = [b"|SOURCEDESIGNATOR=R1|SOURCEHIERARCHICALPATH=Missing|\0",
+                b"|SOURCEDESIGNATOR=R2|\0"]
+        components = b"".join(struct.pack("<I", len(row)) + row for row in rows)
+        parameters = {"R1": {"Value": "1k", "MPN": "WRONG"},
+                      "R2": {"Value": "2k", "MPN": "KNOWN"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            sch = Path(tmp) / "Available.SchDoc"
+            sch.touch()
+            with patch.object(altium.olefile, "OleFileIO") as pcb, \
+                    patch.object(altium, "read_schdoc_params", return_value=parameters):
+                pcb.return_value.openstream.side_effect = (
+                    lambda name: io.BytesIO(
+                        components if name == "Components6/Data" else b""))
+                board = altium.build_data("board.PcbDoc", str(sch))
+        r1, r2 = board["components"]
+        self.assertFalse(r1.get("mpn"))
+        self.assertFalse(r1.get("value"))
+        self.assertEqual((r2["value"], r2["mpn"]), ("2k", "KNOWN"))
+        self.assertEqual(board["meta"]["stats"]["sch_matched"], 1)
+        self.assertTrue(any("1 个元件没有在原理图里匹配到参数" in w
+                            for w in board["meta"]["warnings"]))
 
     def test_repack(self):
         with tempfile.TemporaryDirectory() as tmp:
