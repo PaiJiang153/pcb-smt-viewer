@@ -91,7 +91,7 @@
     z: 12, tx: 0, ty: 0,
     sel: null, hover: null,
     showSilk: true, showCu: true, showGhost: true, showLabels: true, showGrid: true,
-    filterSide: 'cur', onlyUnplaced: false,
+    bom: false, filterSide: 'cur', onlyUnplaced: false,
     q: '',
     flash: 0, flashStart: 0
   };
@@ -402,7 +402,14 @@
   function drawPads(side) {
     applyWorld();
     const wantLayer = side === 'top' ? 'TOP' : 'BOTTOM';
-    const list = PADS.filter(p => p.l === wantLayer);
+    // Cull offscreen pads using a conservative bound for rotated shapes.
+    const [cx, cy] = s2w(W / 2, H / 2);
+    const halfW = W / (2 * S.z), halfH = H / (2 * S.z);
+    function visible(p) {
+      const radius = Math.max(p.w, p.h, p.hole || 0) + 0.2;
+      return Math.abs(p.x - cx) <= halfW + radius && Math.abs(p.y - cy) <= halfH + radius;
+    }
+    const list = PADS.filter(p => p.l === wantLayer && visible(p));
     // solder-mask opening halo makes the pads read clearly on top of copper
     ctx.fillStyle = COL.padMask;
     list.forEach(p => {
@@ -419,7 +426,7 @@
     list.forEach(p => padPath(p));
     // multilayer (through hole) on top of both
     PADS.forEach(p => {
-      if (p.l !== 'MULTILAYER') return;
+      if (p.l !== 'MULTILAYER' || !visible(p)) return;
       ctx.fillStyle = COL.padMask;
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -493,18 +500,26 @@
 
   function labelText(c) { return c.d; }
 
+  const byArea = COMPS.slice().sort((a, b) => b.area - a.area);
   function drawOverlays() {
     const zoom = S.z;
     const drawn = [];
-    const order = COMPS.filter(c => c.side === S.side || c === S.sel || c === S.hover)
-      .slice()
-      .sort((a, b) => b.area - a.area);
+    const order = byArea.filter(c => c.side === S.side || c === S.sel || c === S.hover);
 
     // component boxes: only for hover / selection (the real silkscreen
     // outline is already drawn, so boxes would only add clutter)
     applyWorld();
     for (const c of order) {
       const isSel = S.sel === c, isHov = S.hover === c;
+      if (S.bom && S.sel && c.group === S.sel.group) {
+        const w = Math.max(c.w, 8 / zoom) + 4 / zoom;
+        const h = Math.max(c.h, 8 / zoom) + 4 / zoom;
+        ctx.lineWidth = 2 / zoom;
+        ctx.strokeStyle = '#58d9ff';
+        ctx.fillStyle = 'rgba(88,217,255,.18)';
+        ctx.fillRect(c.cx - w / 2, c.cy - h / 2, w, h);
+        ctx.strokeRect(c.cx - w / 2, c.cy - h / 2, w, h);
+      }
       if (!c.np) {
         // formats without pad attribution (e.g. Gerber + centroid): draw a
         // crosshair at the component origin instead of a (meaningless) box
@@ -569,9 +584,10 @@
     const pad = 3;
     function tryLabel(c, force) {
       const t = labelText(c);
-      const tw = ctx.measureText(t).width;
       const [sx, sy] = w2s(c.cx, c.cy);
       const lx = sx, ly = sy - (c.h * S.z) / 2 - 9;
+      if (ly < -8 || ly > H + 8) return;
+      const tw = ctx.measureText(t).width;
       const box = [lx - tw / 2 - pad, ly - 8, lx + tw / 2 + pad, ly + 8];
       if (box[2] < -20 || box[0] > W + 20 || box[3] < 0 || box[1] > H) return;
       if (!force) {
@@ -613,6 +629,7 @@
     if (S.sel) drawSelection(S.sel);
   }
 
+  let flashFrame;
   function drawSelection(c) {
     applyScreen();
     const [sx, sy] = w2s(c.cx, c.cy);
@@ -638,7 +655,8 @@
       ctx.strokeStyle = 'rgba(75,228,142,' + (0.75 * (1 - t)).toFixed(3) + ')';
       ctx.lineWidth = 2.5 * (1 - t) + 0.5;
       ctx.stroke();
-      requestAnimationFrame(draw);
+      cancelAnimationFrame(flashFrame);
+      flashFrame = requestAnimationFrame(draw);
     } else {
       S.flash = 0;
     }
@@ -729,7 +747,8 @@
     S.sel = c;
     S.flash = 1;
     S.flashStart = performance.now();
-    if (c.side !== S.side && opts.noSideSwitch !== true) setSide(c.side);
+    const switching = c.side !== S.side && !opts.noSideSwitch;
+    if (switching) setSide(c.side, false);
     if (opts.zoom !== false) {
       // pick a zoom that shows ~20 mm of context around the part
       const target = clamp(Math.min(W, H) / 19, 12, 140);
@@ -737,21 +756,21 @@
       S.tx = W / 2 - ax() * c.cx * S.z;
       S.ty = H / 2 + c.cy * S.z;
     }
-    renderList();
+    if (switching && S.filterSide === 'cur') renderList();
+    syncSelection();
     renderDetail();
     hideHint();
     draw();
-    requestAnimationFrame(draw);
   }
 
   function deselect() {
     S.sel = null;
-    renderList();
+    syncSelection();
     renderDetail();
     draw();
   }
 
-  function setSide(side) {
+  function setSide(side, refresh = true) {
     if (side === S.side) return;
     const bcx = (BOARD.x0 + BOARD.x1) / 2;
     const oldAx = ax();
@@ -763,6 +782,7 @@
     document.querySelector('.sideseg').dataset.side = side;
     document.querySelectorAll('.sideseg button').forEach(b =>
       b.classList.toggle('on', b.dataset.side === side));
+    if (!refresh) return;
     renderList();
     renderDetail();
     draw();
@@ -772,58 +792,134 @@
   const listEl = $('#list');
   const searchEl = $('#search');
 
+  const collator = new Intl.Collator('en', { numeric: true });
   const sorted = COMPS.slice().sort((a, b) => cmpDes(a.d, b.d));
   const normalize = text => text.normalize('NFKC').toLowerCase().replace(/μ/g, 'u');
-  const searchIndex = new Map(sorted.map(c => [
-    c, normalize([c.d, c.disp, c.comment, c.val, c.mpn, c.fp, c.n].join(' '))
-  ]));
+  const groups = [];
+  const groupByKey = new Map();
+  for (const c of sorted) {
+    c.search = normalize([c.d, c.disp, c.comment, c.val, c.mpn, c.fp, c.n].join(' '));
+    c.ref = normalize(c.d);
+    const value = (c.value || c.val || c.comment || '').trim();
+    const model = (c.mpn || c.comment || '').trim();
+    const fp = (c.fp || '').trim();
+    const key = JSON.stringify([value, fp, model, c.side]);
+    if (!groupByKey.has(key)) {
+      const group = { value, fp, model, side: c.side, parts: [], id: groups.length };
+      groups.push(group);
+      groupByKey.set(key, group);
+    }
+    c.group = groupByKey.get(key);
+    c.group.parts.push(c);
+  }
 
   function filtered() {
     const q = normalize(S.q);
     const tokens = q.split(/\s+/);
-    const matches = sorted.filter(c =>
-      (S.filterSide === 'all' || c.side === S.side) &&
-      (!S.onlyUnplaced || !placed.has(c.d)) &&
-      (!q || tokens.every(t => searchIndex.get(c).includes(t))));
-    if (!q) return matches;
-    function rank(c) {
-      const d = normalize(c.d);
-      if (d === q) return 0;
-      if (d.startsWith(q)) return 1;
-      return d.includes(q) ? 2 : 3;
+    const buckets = [[], [], [], []];
+    for (const c of sorted) {
+      if (S.filterSide === 'cur' && c.side !== S.side) continue;
+      if (!S.bom && S.onlyUnplaced && placed.has(c.d)) continue;
+      if (q && !tokens.every(t => c.search.includes(t))) continue;
+      const rank = c.ref === q ? 0 : c.ref.startsWith(q) ? 1 : c.ref.includes(q) ? 2 : 3;
+      buckets[rank].push(c);
     }
-    return matches.sort((a, b) => rank(a) - rank(b));
+    return buckets.flat();
   }
 
-  function renderList(arr = filtered()) {
-    $('#results').textContent = arr.length + ' 项';
-    listEl.innerHTML = '';
-    if (!arr.length) {
-      const d = document.createElement('div');
-      d.className = 'empty';
-      d.textContent = S.q ? '没有匹配的元件' : (S.onlyUnplaced ? '范围内无未贴元件' : '没有元件');
-      listEl.appendChild(d);
-      updateProgress();
-      return;
+  function unplaced(c) { return !placed.has(c.d); }
+  function remaining(group) { return group.parts.filter(unplaced); }
+  function sideName(side) { return side === 'top' ? '顶层' : '底层'; }
+
+  function groupRow(group) {
+    const left = remaining(group).length;
+    const total = group.parts.length;
+    const row = document.createElement('div');
+    row.className = 'group';
+    row.dataset.group = group.id;
+    const refs = group.parts.map(c => c.d).join('、');
+    const model = group.model === group.value ? '' : group.model;
+    const spec = [group.fp, model].filter(Boolean).join(' · ');
+    row.innerHTML =
+      '<button class="overview" title="' + esc(spec + ' ' + refs) + '">' +
+      '<strong>' + esc(group.value || '未标值') + '</strong>' +
+      '<span class="face ' + group.side + '">' + sideName(group.side) + '</span>' +
+      '<span class="spec">' + esc(spec || '—') + '</span>' +
+      '<span class="refs">' + esc(refs) + '</span>' +
+      '<span class="counts">共 ' + total + '　已贴 ' + (total - left) +
+      '　<em>剩余 ' + left + '</em></span></button>' +
+      '<button class="next" ' + (left ? '>下一颗' : 'disabled>已完成') + '</button>';
+    return row;
+  }
+
+  function partRow(c) {
+    const row = document.createElement('div');
+    const done = placed.has(c.d);
+    row.className = 'row' + (done ? ' placed' : '');
+    row.dataset.d = c.d;
+    row.innerHTML =
+      '<input class="chk" type="checkbox"' + (done ? ' checked' : '') +
+      ' aria-label="标记 ' + esc(c.d) + ' 已贴">' +
+      '<button class="des" title="' + esc(c.d) + '">' + esc(c.d) + '</button>' +
+      '<span class="mid"><span class="val">' + esc(c.disp || '—') + '</span>' +
+      '<span class="fp">' + esc(c.fp || '') + '</span></span>' +
+      '<span class="sb ' + c.side + '">' + (c.side === 'top' ? '顶' : '底') + '</span>';
+    return row;
+  }
+
+  // Bound DOM work while keeping the full result set for navigation and exports.
+  const pageSize = 60;
+  let entries = [];
+  let pageIndex = 0;
+  function renderList(matches = filtered()) {
+    entries = matches;
+    if (S.bom) {
+      entries = [...new Set(matches.map(c => c.group))];
+      if (S.onlyUnplaced) entries = entries.filter(g => g.parts.some(unplaced));
     }
-    arr.forEach(c => {
-      const row = document.createElement('div');
-      row.className = 'row' + (S.sel === c ? ' sel' : '') + (placed.has(c.d) ? ' placed' : '');
-      row.dataset.d = c.d;
-      row.innerHTML =
-        '<input class="chk" type="checkbox"' + (placed.has(c.d) ? ' checked' : '') + ' title="标记已贴">' +
-        '<span class="des">' + esc(c.d) + '</span>' +
-        '<span class="mid"><span class="val">' + esc(c.disp || '—') + '</span>' +
-        '<span class="fp">' + esc(c.fp || '') + '</span></span>' +
-        '<span class="sb ' + c.side + '">' + (c.side === 'top' ? '顶' : '底') + '</span>';
-      listEl.appendChild(row);
-    });
+    $('#results').textContent = entries.length + (S.bom ? ' 组' : ' 项');
+    showPage(Math.min(pageIndex, Math.max(0, Math.ceil(entries.length / pageSize) - 1)));
     updateProgress();
   }
 
-  function scrollSelIntoView() {
-    const el = listEl.querySelector('.row.sel');
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+  function selectedEntry() {
+    return S.bom && S.sel ? S.sel.group : S.sel;
+  }
+
+  function showPage(index) {
+    const start = index * pageSize;
+    const rows = entries.slice(start, start + pageSize).map(entry => {
+      const row = S.bom ? groupRow(entry) : partRow(entry);
+      row.classList.toggle('sel', entry === selectedEntry());
+      return row;
+    });
+    if (!rows.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = S.q ? '没有匹配的元件' : (S.onlyUnplaced ? '范围内无未贴元件' : '没有元件');
+      rows.push(empty);
+    }
+    listEl.replaceChildren(...rows);
+    if (index !== pageIndex) listEl.scrollTop = 0;
+    pageIndex = index;
+    $('#pages').hidden = entries.length <= pageSize;
+    $('#page-number').textContent = (index + 1) + ' / ' + Math.ceil(entries.length / pageSize);
+    $('#page-prev').disabled = !index;
+    $('#page-next').disabled = start + pageSize >= entries.length;
+  }
+  $('#page-prev').onclick = () => showPage(pageIndex - 1);
+  $('#page-next').onclick = () => showPage(pageIndex + 1);
+
+  function syncSelection() {
+    const i = entries.indexOf(selectedEntry());
+    if (i >= 0 && Math.floor(i / pageSize) !== pageIndex) showPage(Math.floor(i / pageSize));
+    const previous = listEl.querySelector('.sel');
+    if (previous) previous.classList.remove('sel');
+    if (i >= 0) {
+      const row = listEl.children[i % pageSize];
+      row.classList.add('sel');
+      row.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function esc(s) {
@@ -892,27 +988,31 @@
     drawPreview(c);
   }
 
-  function stepNextUnplaced() {
-    const arr = filtered().filter(c => !placed.has(c.d));
+  function stepNextUnplaced(group = S.bom && S.sel && S.sel.group) {
+    const arr = group ? remaining(group) : entries.filter(unplaced);
     if (!arr.length) return;
     const cur = S.sel;
-    let next = arr.find(c => cmpDes(c.d, cur ? cur.d : '') > 0) || arr[0];
-    select(next, { zoom: true });
-    scrollSelIntoView();
+    const sameGroup = !group || (cur && cur.group === group);
+    const next = sameGroup && cur ? arr.find(c => cmpDes(c.d, cur.d) > 0) || arr[0] : arr[0];
+    select(next);
   }
 
   function cmpDes(a, b) {
-    return a.localeCompare(b, 'en', { numeric: true });
+    return collator.compare(a, b);
   }
 
   function step(dir) {
-    const arr = filtered();
+    let arr = entries;
+    if (S.bom) {
+      const group = S.sel && entries.includes(S.sel.group) ? S.sel.group : entries[0];
+      arr = group ? group.parts : [];
+      if (S.onlyUnplaced) arr = arr.filter(unplaced);
+    }
     if (!arr.length) return;
     let i = S.sel ? arr.indexOf(S.sel) : -1;
     if (i < 0) i = 0;
     else i = (i + dir + arr.length) % arr.length;
     select(arr[i]);
-    scrollSelIntoView();
   }
 
   function drawPreview(c) {
@@ -1001,7 +1101,19 @@
   function togglePlaced(c) {
     if (placed.has(c.d)) placed.delete(c.d); else placed.add(c.d);
     savePlaced();
-    renderList();
+    if (S.onlyUnplaced) renderList();
+    else {
+      const index = entries.indexOf(S.bom ? c.group : c) - pageIndex * pageSize;
+      const old = listEl.children[index];
+      if (old) {
+        const row = S.bom ? groupRow(c.group) : partRow(c);
+        row.classList.toggle('sel', old.classList.contains('sel'));
+        const focused = old.contains(document.activeElement);
+        old.replaceWith(row);
+        if (focused) row.querySelector('input,button').focus({ preventScroll: true });
+      }
+      updateProgress();
+    }
     renderDetail();
     draw();
     if (placed.has(c.d)) {
@@ -1104,6 +1216,16 @@
 
   // list interactions
   listEl.addEventListener('click', e => {
+    const groupRow = e.target.closest('.group');
+    if (groupRow) {
+      const group = groups[groupRow.dataset.group];
+      if (e.target.closest('.next')) stepNextUnplaced(group);
+      else {
+        select(group.parts.find(unplaced) || group.parts[0], { zoom: false });
+        fit();
+      }
+      return;
+    }
     const row = e.target.closest('.row');
     if (!row) return;
     const c = BY_DES.get(row.dataset.d);
@@ -1113,7 +1235,6 @@
       return;
     }
     select(c);
-    scrollSelIntoView();
   });
   listEl.addEventListener('mouseover', e => {
     const row = e.target.closest('.row');
@@ -1127,9 +1248,21 @@
     draw();
   });
 
+  $('#bom').onclick = () => {
+    S.bom = !S.bom;
+    $('#bom').setAttribute('aria-pressed', S.bom);
+    $('#bom').textContent = S.bom ? '位号' : 'BOM';
+    pageIndex = 0;
+    listEl.scrollTop = 0;
+    renderList();
+    syncSelection();
+    draw();
+  };
+
   // search
   let browseSide = 'cur';
   function setFilter(side) {
+    pageIndex = 0;
     S.filterSide = side;
     document.querySelectorAll('#sidefilter button').forEach(b =>
       b.classList.toggle('on', b.dataset.f === side));
@@ -1144,10 +1277,11 @@
     if (!S.q) setFilter(browseSide);
     else if (!wasSearching) setFilter('all');
     listEl.scrollTop = 0;
+    pageIndex = 0;
     const matches = filtered();
-    if (S.q && matches.length === 1) select(matches[0]);
-    else if (S.q && S.sel && !matches.includes(S.sel)) deselect();
-    else renderList(matches);
+    renderList(matches);
+    if (!S.bom && S.q && matches.length === 1) select(matches[0]);
+    else if (S.sel && !entries.includes(selectedEntry())) deselect();
   }
   searchEl.addEventListener('input', search);
   $('#search-clear').onclick = () => {
@@ -1180,6 +1314,11 @@
   // keyboard
   document.addEventListener('keydown', e => {
     if (e.isComposing || files.open || e.defaultPrevented) return;
+    if (e.repeat && (e.key === ' ' || e.key === 'Enter') && e.target !== searchEl) {
+      e.preventDefault();
+      return;
+    }
+    if (e.altKey || ((e.ctrlKey || e.metaKey) && e.key !== 'f')) return;
     if (e.key === 'Escape') showLayers(false);
     if (e.key === ' ' && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible')) return;
     const tag = (e.target.tagName || '').toLowerCase();
@@ -1201,13 +1340,21 @@
     }
     if (typing) {
       if (e.target === searchEl && e.key === 'Enter') {
-        const arr = filtered();
-        if (arr.length) { select(arr[0]); scrollSelIntoView(); }
+        if (S.bom && entries.length) {
+          const first = entries[0];
+          select(first.parts.find(unplaced) || first.parts[0]);
+        } else if (entries.length) select(entries[0]);
         searchEl.blur();
       }
       return;
     }
     switch (e.key) {
+      case 'g': case 'G': $('#bom').click(); break;
+      case 'n': case 'N':
+        if (S.bom && entries.length) {
+          stepNextUnplaced(S.sel && entries.includes(S.sel.group) ? S.sel.group : entries[0]);
+        }
+        break;
       case 'ArrowDown': e.preventDefault(); step(1); break;
       case 'ArrowUp': e.preventDefault(); step(-1); break;
       case 't': case 'T': setSide('top'); break;
@@ -1237,7 +1384,7 @@
   const fileInput = $('#progress-file');
 
   function exportParts() {
-    if (scope.value === 'filtered') return filtered();
+    if (scope.value === 'filtered') return S.bom ? entries.flatMap(g => g.parts) : entries;
     if (scope.value === 'remaining') return sorted.filter(c => !placed.has(c.d));
     return sorted;
   }

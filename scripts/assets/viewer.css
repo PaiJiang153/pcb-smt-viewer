@@ -331,3 +331,48 @@ main{position:relative}
 #files #download-csv{width:100%;margin-top:12px;background:#9df7c4;color:#10261b;font-weight:600}
 #files button:disabled{opacity:.45;cursor:default}
 #files #file-error{color:var(--warn);margin-bottom:0}
+
+/* Placement list and BOM */
+.searchbox{display:flex;gap:6px}
+.searchbox input{min-width:0;padding-left:10px}
+#bom,.group button,.row button.des{
+  font:inherit;color:inherit;background:none;border:none;padding:0;text-align:left;cursor:pointer
+}
+#bom{min-width:54px;text-align:center;font-weight:600;background:#22303f;
+  color:#c4d5e7;border:1px solid #344b60;border-radius:8px}
+#bom[aria-pressed=true]{background:#163543;border-color:#41819b;color:#7bdef9}
+.row button.des{font:600 13px var(--mono)}
+.row button.des,.group strong,.group .spec,.group .refs{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+:focus-visible{outline:2px solid #73dafa;outline-offset:1px}
+#pages:not([hidden]){display:flex;align-items:center;justify-content:space-between;
+  padding:3px 10px;color:var(--fg-dim);font:12px var(--mono)}
+#pages button:disabled,.group button:disabled{opacity:.55;cursor:default}
+.group{display:flex;align-items:center;gap:6px;padding:8px;
+  border:1px solid var(--line);border-radius:9px;margin-bottom:6px;background:#151f29}
+.group:hover{border-color:#466079}
+.group.sel{border-color:#58d9ff;background:#132e3b;box-shadow:inset 3px 0 #58d9ff}
+.group .overview{display:grid;flex:1;min-width:0;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;gap:3px 5px}
+.group strong{font:600 14px var(--mono)}
+.face{font-size:11px}
+.face.top{color:#ffbfae}
+.face.bottom{color:#bed6ff}
+.group .spec,.group .refs,.group .counts{grid-column:1/-1;font-size:12px;color:#afc1d5}
+.group .refs{font:11px var(--mono);color:#92a9be}
+.group .counts{margin-top:2px}
+.counts em{font-style:normal;color:#9df7c4}
+.group .next{background:#1c3844;color:#9ee9ff;border:1px solid #356275;border-radius:7px;
+  padding:0 8px;min-height:42px;font-size:12px;white-space:nowrap}
+@media(max-width:900px){
+  .row button.des{min-height:32px}
+  #pages button{min-height:32px}
+  .group{padding:6px 9px}
+  .group .next{min-height:46px}
+}
+@media(max-width:540px) and (max-height:650px){
+  main{grid-template-rows:minmax(0,1fr) auto 235px}
+  .searchbox{padding:5px 8px}
+  .row2,.progress{padding-bottom:2px}
+}

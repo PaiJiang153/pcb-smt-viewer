@@ -37,7 +37,7 @@
 <main>
   <aside id="side">
     <div class="searchbox">
-      <span class="ic">⌕</span>
+      <button id="bom" aria-pressed="false" title="切换位号列表和 BOM 分组 (G)">BOM</button>
       <input id="search" aria-label="搜索器件" enterkeyhint="search" placeholder="位号 / 值 / 型号 / 封装" autocomplete="off" spellcheck="false">
       <button class="x" id="search-clear" title="清空">×</button>
     </div>
@@ -57,7 +57,12 @@
       <button class="link" id="btn-reset">重置</button>
     </div>
     <div id="storage-status" role="status"></div>
-    <div id="list" class="list"></div>
+    <div id="list" class="list" aria-label="器件列表"></div>
+    <nav id="pages" aria-label="列表分页" hidden>
+      <button id="page-prev" class="tb">上一页</button>
+      <span id="page-number"></span>
+      <button id="page-next" class="tb">下一页</button>
+    </nav>
     <div class="foot">共 <b id="cnt-all">0</b> 个元件 · 顶层 <b id="cnt-top">0</b> · 底层 <b id="cnt-bot">0</b></div>
   </aside>
 
@@ -93,6 +98,7 @@
     <h3>怎么用</h3>
     <ul>
       <li>在搜索框输入位号（如 <b>R19</b>）或值/封装（如 <b>22uF</b>、<b>0603</b>），支持空格分词。搜索默认查两面，可改选当前面，回车定位首项。</li>
+      <li>点 BOM 或按 G 切换分组。点组名查看全板青色标记，点「下一颗」或按 N 定位组内未贴器件。绿色为当前器件，空格仅标记当前一颗。Tab 切换控件，回车执行。</li>
       <li>也可以直接在板上点击元件选中；选中后会显示封装预览、值、旋转角、板内坐标。</li>
       <li>贴好一颗按 <span class="kbd">空格</span> 标记为已贴，会自动跳到下一颗未贴的元件；默认保存在本机浏览器。移动文件、清理缓存或更换设备前，请先备份进度。</li>
       <li>点侧栏复选框也可以单独勾选/取消；<b>重置</b> 清空全部标记；<b>导出</b> 生成 CSV（含坐标、角度、已贴状态）。</li>
