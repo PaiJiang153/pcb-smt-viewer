@@ -103,10 +103,12 @@ def main():
             if r.stderr:
                 print(r.stderr.rstrip())
             print("verify.mjs exit:", r.returncode)
+            if r.returncode:
+                raise SystemExit(r.returncode)
         except FileNotFoundError:
-            print("!! node not found — skip verify")
+            raise SystemExit("!! node not found")
         except subprocess.TimeoutExpired:
-            print("!! verify.mjs timed out")
+            raise SystemExit("!! verify.mjs timed out")
 
 
 if __name__ == "__main__":

@@ -45,13 +45,13 @@ source/…                    ← original project, extracted when the input was
 
 - **Top / Bottom toggle** — the bottom view is mirrored, i.e. the direction you actually see when
   you flip the board over. A faint “see-through” of the other side helps you orient.
-- **Search** — designator (`R19`), value (`22uF`) or package (`0603`); Enter jumps to the part,
-  zooms and highlights it. Exact designator matches rank first.
+- **Mobile** — pan the board, tap +/− to zoom and scroll the list independently. Expand the selected part for details or use the compact placement controls.
+- **Search** — combine designator, value, model and package with spaces (e.g. `10k 0805`). Both `µ` and `u` work. Searches start on both sides. Narrow to the current side or unplaced parts, then press Enter to jump to the first match. Exact designators rank first.
 - **Component card** — footprint preview, value/mpn, pad count, in-board XY (from the board’s
   lower-left corner), raw coordinates, rotation.
 - **Pin-1 dot** — a small cyan dot on pad 1, so you can check orientation before soldering.
-- **Checklist** — mark parts placed (Space or checkbox); progress is stored in `localStorage`,
-  “next unplaced” jumps automatically. Export to CSV any time.
+- **Checklist** — Space or a checkbox marks a part placed and advances from the selection. Browser storage uses the title, bounds and component data. Confirm before migrating legacy same-title marks. Back up progress as JSON before moving the HTML, changing devices or closing a session with storage disabled. Restore on the same board after confirming replacement.
+- **CSV** — preview the count for the whole board, current list or all unplaced parts. Downloads include a UTF-8 BOM and prefix formula-like text with an apostrophe.
 - **Keyboard** — `/` search, `↑↓` next/prev, `T`/`B` side, `F` fit, `+`/`-` zoom, `Space` mark, `Esc` cancel.
 
 ## Install
@@ -142,8 +142,9 @@ def parse(root, out_dir=None, **opts) -> dict:  # raw canonical dict
 ## Tests
 
 ```bash
+python3 tests/test_cli.py          # CLI + olefile
 ./tests/run_all.sh                 # builds every bundled fixture through every backend
-./tests/run_all.sh --verify        # …and runs the headless-browser check (needs Playwright)
+./tests/run_all.sh --verify        # Node + Playwright Chromium (desktop + mobile)
 ./tests/fetch_fixtures.sh          # download the third-party boards/gerbers (see tests/fixtures/*/PROVENANCE.md)
 ```
 

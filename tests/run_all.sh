@@ -20,7 +20,7 @@ check() { # <format> <fixture> <expected-substring>
   [ -e "$fx" ] || { echo "SKIP  $fmt  ($fx not present — run tests/fetch_fixtures.sh)"; return; }
   n=$((n+1))
   echo "==> $fmt  $fx"
-  local log="$OUT/$fmt.log"
+  local log="$OUT/$n-$fmt.log"
   if ! "$PY" scripts/test_backend.py "$fmt" "$fx" --build "$OUT/$fmt" $VERIFY >"$log" 2>&1; then
     echo "  FAIL (exit != 0) — see $log"; tail -5 "$log" | sed 's/^/    /'; fail=$((fail+1)); return
   fi
@@ -51,5 +51,8 @@ echo
 if [ "$fail" -ne 0 ]; then
   echo "❌ $fail of $n fixture runs failed (logs in $OUT)"
   exit 1
+fi
+if [ -n "$VERIFY" ]; then
+  node tests/viewer_v2.mjs "$OUT" || exit 1
 fi
 echo "✅ all $n bundled fixture runs passed (artifacts in $OUT)"

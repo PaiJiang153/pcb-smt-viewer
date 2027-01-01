@@ -8,6 +8,7 @@
 产物是**单文件**网页：数据、样式、脚本全部内联，可以单独拷走、离线打开。
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -22,7 +23,14 @@ def read(name):
 
 
 def build(data, html_out, title=None):
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    if title:
+        data["title"] = title
+    # Ignore parser metadata (source paths, timestamps) and component order.
+    fields = ("d", "side", "x", "y", "rot", "fp", "value", "val", "comment", "mpn")
+    parts = sorted(json.dumps([c.get(k) for k in fields]) for c in data.get("components", []))
+    identity = json.dumps([data.get("title"), data.get("bbox"), parts])
+    board_id = hashlib.sha256(identity.encode()).hexdigest()
+    payload = json.dumps(dict(data, boardId=board_id), ensure_ascii=False, separators=(",", ":"))
     # make the JSON payload safe inside <script>
     payload = (payload.replace("<", "\\u003c")
                       .replace(">", "\\u003e")
@@ -35,8 +43,6 @@ def build(data, html_out, title=None):
     html = html.replace("/*__DATA__*/", payload)
     html = html.replace("/*__JS__*/", js)
 
-    if title:
-        data["title"] = title
     comps = data.get("components", [])
     n_top = sum(1 for c in comps if c.get("side") == "top")
     n_bot = len(comps) - n_top

@@ -50,16 +50,39 @@
   }
 
   // --------------------------------------------------------------- storage
-  const LS_KEY = 'smt-placed:' + (DATA.title || 'pcb');
+  const LS_KEY = 'smt-placed:v2:' + DATA.boardId;
   const placed = new Set();
+  const storageStatus = $('#storage-status');
+  const storageWarning = '进度未保存，请手动备份';
+
   function loadPlaced() {
+    let raw;
     try {
-      const raw = localStorage.getItem(LS_KEY);
-      if (raw) JSON.parse(raw).forEach(d => placed.add(d));
-    } catch (e) { /* file:// or private mode */ }
+      raw = localStorage.getItem(LS_KEY);
+      const legacy = raw === null;
+      if (legacy) raw = localStorage.getItem('smt-placed:' + (DATA.title || 'pcb'));
+      if (raw === null) return;
+      const saved = JSON.parse(raw);
+      if (!Array.isArray(saved)) throw new Error();
+      const valid = saved.filter(d => BY_DES.has(d));
+      // V1 keyed by title only. Never silently apply it to a new board.
+      if (!legacy || (valid.length && confirm('检测到同名板的旧版进度，恢复匹配的位号吗？'))) {
+        valid.forEach(d => placed.add(d));
+      }
+      if (legacy) savePlaced();
+      if (placed.size) toast('已恢复 ' + placed.size + ' 个已贴元件');
+    } catch (error) {
+      storageStatus.textContent = raw != null ? '进度记录损坏，请从备份恢复' : storageWarning;
+    }
   }
+
   function savePlaced() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify([...placed])); } catch (e) {}
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify([...placed]));
+      storageStatus.textContent = '';
+    } catch (error) {
+      storageStatus.textContent = storageWarning;
+    }
   }
 
   // ------------------------------------------------------------ geometry state
@@ -82,10 +105,11 @@
 
   function resize() {
     const r = stage.getBoundingClientRect();
+    if (!r.width || !r.height) return; // search can temporarily fill a short viewport
     const oldW = W, oldH = H;
     DPR = Math.min(window.devicePixelRatio || 1, 2.5);
-    W = Math.max(200, Math.round(r.width));
-    H = Math.max(200, Math.round(r.height));
+    W = Math.max(1, Math.round(r.width));
+    H = Math.max(1, Math.round(r.height));
     cv.width = Math.round(W * DPR);
     cv.height = Math.round(H * DPR);
     if (oldW && oldH && (oldW !== W || oldH !== H)) {
@@ -109,9 +133,10 @@
   }
 
   function fit(margin) {
-    const ml = 26, mr = 26, mt = 22, mb = margin == null ? 74 : margin;
+    const ml = 26, mr = 26, mt = 22;
+    const mb = margin ?? ($('#legend').offsetHeight ? 74 : 32);
     const z = Math.min((W - ml - mr) / BOARD.w, (H - mt - mb) / BOARD.h);
-    S.z = Math.max(1, z);
+    S.z = Math.max(0.1, z);
     S.fitZoom = S.z;
     const cx = (BOARD.x0 + BOARD.x1) / 2, cy = (BOARD.y0 + BOARD.y1) / 2;
     S.tx = ml + (W - ml - mr) / 2 - ax() * cx * S.z;
@@ -122,7 +147,7 @@
   function zoomAt(factor, sx, sy) {
     if (sx == null) { sx = W / 2; sy = H / 2; }
     const z0 = S.z;
-    const z1 = clamp(z0 * factor, 2, 1400);
+    const z1 = clamp(z0 * factor, Math.min(2, S.fitZoom), 1400);
     if (z1 === z0) return;
     const [wx, wy] = s2w(sx, sy);
     S.z = z1;
@@ -707,8 +732,8 @@
     if (c.side !== S.side && opts.noSideSwitch !== true) setSide(c.side);
     if (opts.zoom !== false) {
       // pick a zoom that shows ~20 mm of context around the part
-      let target = clamp(Math.min(W, H) / 19, 12, 140);
-      if (target > S.z || S.z > target * 2.2) S.z = target;
+      const target = clamp(Math.min(W, H) / 19, 12, 140);
+      if (target > S.z || S.z > target * 2.2) S.z = Math.max(S.fitZoom, target);
       S.tx = W / 2 - ax() * c.cx * S.z;
       S.ty = H / 2 + c.cy * S.z;
     }
@@ -731,6 +756,8 @@
     const bcx = (BOARD.x0 + BOARD.x1) / 2;
     const oldAx = ax();
     const pxOld = oldAx * bcx * S.z + S.tx;
+    if (S.sel && S.sel.side !== side) S.sel = null;
+    S.hover = null;
     S.side = side;
     S.tx = pxOld - ax() * bcx * S.z;
     document.querySelector('.sideseg').dataset.side = side;
@@ -745,39 +772,36 @@
   const listEl = $('#list');
   const searchEl = $('#search');
 
+  const sorted = COMPS.slice().sort((a, b) => cmpDes(a.d, b.d));
+  const normalize = text => text.normalize('NFKC').toLowerCase().replace(/μ/g, 'u');
+  const searchIndex = new Map(sorted.map(c => [
+    c, normalize([c.d, c.disp, c.comment, c.val, c.mpn, c.fp, c.n].join(' '))
+  ]));
+
   function filtered() {
-    const q = S.q.trim().toLowerCase();
-    let arr = COMPS.slice().sort((a, b) =>
-      a.d.localeCompare(b.d, 'en', { numeric: true }));
-    // while searching, ignore the side filter so any designator can be found
-    if (S.filterSide === 'cur' && !q) arr = arr.filter(c => c.side === S.side);
-    if (S.onlyUnplaced) arr = arr.filter(c => !placed.has(c.d));
-    if (q) {
-      const toks = q.split(/\s+/).filter(Boolean);
-      arr = arr.filter(c => {
-        const hay = [c.d, c.disp, c.comment, c.val, c.fp, String(c.n)].join(' ').toLowerCase();
-        return toks.every(t => hay.indexOf(t) >= 0);
-      });
-      // rank: exact designator > designator prefix > designator contains > other
-      const rank = c => {
-        const d = c.d.toLowerCase();
-        if (d === q) return 0;
-        if (d.startsWith(q)) return 1;
-        if (d.indexOf(q) >= 0) return 2;
-        return 3;
-      };
-      arr = arr.slice().sort((a, b) => rank(a) - rank(b) || cmpDes(a.d, b.d));
+    const q = normalize(S.q);
+    const tokens = q.split(/\s+/);
+    const matches = sorted.filter(c =>
+      (S.filterSide === 'all' || c.side === S.side) &&
+      (!S.onlyUnplaced || !placed.has(c.d)) &&
+      (!q || tokens.every(t => searchIndex.get(c).includes(t))));
+    if (!q) return matches;
+    function rank(c) {
+      const d = normalize(c.d);
+      if (d === q) return 0;
+      if (d.startsWith(q)) return 1;
+      return d.includes(q) ? 2 : 3;
     }
-    return arr;
+    return matches.sort((a, b) => rank(a) - rank(b));
   }
 
-  function renderList() {
-    const arr = filtered();
+  function renderList(arr = filtered()) {
+    $('#results').textContent = arr.length + ' 项';
     listEl.innerHTML = '';
     if (!arr.length) {
       const d = document.createElement('div');
       d.className = 'empty';
-      d.textContent = S.q ? '没有匹配的元件' : (S.onlyUnplaced ? '全部已贴 ✓' : '没有元件');
+      d.textContent = S.q ? '没有匹配的元件' : (S.onlyUnplaced ? '范围内无未贴元件' : '没有元件');
       listEl.appendChild(d);
       updateProgress();
       return;
@@ -822,13 +846,19 @@
 
   function renderDetail() {
     const c = S.sel;
-    if (!c) { detailEl.classList.add('hide'); return; }
+    if (!c) {
+      detailEl.classList.remove('expanded');
+      detailEl.classList.add('hide');
+      return;
+    }
     detailEl.classList.remove('hide');
     const xin = c.x - BOARD.x0, yin = c.y - BOARD.y0;
     const rot = ((c.rot % 360) + 360) % 360;
     const rots = { 0: '0°', 90: '90°', 180: '180°', 270: '270°' };
     detailEl.innerHTML =
-      '<div class="ch"><span class="des">' + c.d + '</span>' +
+      '<div class="ch"><span class="des">' + esc(c.d) + '</span>' +
+      '<span class="summary">' + esc(c.disp) + ' · ' + fmt(rot, 1) + '°</span>' +
+      '<button id="dt-more" aria-expanded="false">详情</button>' +
       '<span class="sb ' + c.side + '">' + (c.side === 'top' ? '顶层' : '底层') + '</span>' +
       '<button class="x" id="dt-close" title="关闭 (Esc)">×</button></div>' +
       '<div class="pv"><canvas id="pv"></canvas><span class="tag">封装预览</span></div>' +
@@ -847,6 +877,13 @@
       (placed.has(c.d) ? '✓ 已贴' : '标记已贴') + '</button>' +
       '<button id="dt-next" title="下一个 (↓)">▶</button>' +
       '</div>';
+    detailEl.classList.remove('expanded');
+    $('#dt-more').onclick = e => {
+      const expanded = detailEl.classList.toggle('expanded');
+      e.target.setAttribute('aria-expanded', expanded);
+      e.target.textContent = expanded ? '收起' : '详情';
+      if (expanded) drawPreview(c);
+    };
     $('#dt-close').onclick = deselect;
     $('#dt-prev').onclick = () => step(-1);
     $('#dt-next').onclick = () => step(1);
@@ -969,7 +1006,9 @@
     draw();
     if (placed.has(c.d)) {
       toast(c.d + ' 已标记为已贴');
-      setTimeout(() => { if (S.sel === c) stepNextUnplaced(); }, 140);
+      setTimeout(() => {
+        if (S.sel === c && placed.has(c.d) && !files.open) stepNextUnplaced();
+      }, 140);
     }
   }
 
@@ -1044,13 +1083,24 @@
   });
 
   // toolbar
+  $('#zoom-in').onclick = () => zoomAt(1.4);
+  $('#zoom-out').onclick = () => zoomAt(1 / 1.4);
+  const layersButton = $('#layers-btn');
+  function showLayers(open) {
+    layersButton.setAttribute('aria-expanded', open);
+  }
+  layersButton.onclick = () => showLayers(layersButton.getAttribute('aria-expanded') !== 'true');
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#layers, #layers-btn')) showLayers(false);
+  });
   $('#tg-silk').onchange = e => { S.showSilk = e.target.checked; draw(); };
   $('#tg-cu').onchange = e => { S.showCu = e.target.checked; draw(); };
   $('#tg-ghost').onchange = e => { S.showGhost = e.target.checked; draw(); };
   $('#tg-labels').onchange = e => { S.showLabels = e.target.checked; draw(); };
   $('#tg-grid').onchange = e => { S.showGrid = e.target.checked; draw(); };
   $('#btn-fit').onclick = () => fit();
-  $('#btn-csv').onclick = exportCsv;
+  $('#btn-csv').onclick = openFiles;
+  $('#manage').onclick = openFiles;
 
   // list interactions
   listEl.addEventListener('click', e => {
@@ -1072,24 +1122,43 @@
     if (c && S.hover !== c) { S.hover = c; draw(); }
   });
 
-  // search
-  searchEl.addEventListener('input', () => {
-    S.q = searchEl.value;
-    document.querySelector('.searchbox').classList.toggle('hasq', !!S.q);
-    renderList();
-    const arr = filtered();
-    if (arr.length === 1 && S.q) select(arr[0], { noSideSwitch: false });
+  listEl.addEventListener('mouseleave', () => {
+    S.hover = null;
+    draw();
   });
+
+  // search
+  let browseSide = 'cur';
+  function setFilter(side) {
+    S.filterSide = side;
+    document.querySelectorAll('#sidefilter button').forEach(b =>
+      b.classList.toggle('on', b.dataset.f === side));
+    listEl.scrollTop = 0;
+  }
+
+  function search() {
+    const wasSearching = !!S.q;
+    S.q = searchEl.value.trim();
+    $('.searchbox').classList.toggle('hasq', !!searchEl.value);
+    // Start each query across both sides, then honour explicit narrowing.
+    if (!S.q) setFilter(browseSide);
+    else if (!wasSearching) setFilter('all');
+    listEl.scrollTop = 0;
+    const matches = filtered();
+    if (S.q && matches.length === 1) select(matches[0]);
+    else if (S.q && S.sel && !matches.includes(S.sel)) deselect();
+    else renderList(matches);
+  }
+  searchEl.addEventListener('input', search);
   $('#search-clear').onclick = () => {
-    searchEl.value = ''; S.q = '';
-    document.querySelector('.searchbox').classList.remove('hasq');
-    renderList(); searchEl.focus();
+    searchEl.value = '';
+    search();
+    searchEl.focus();
   };
   document.querySelectorAll('#sidefilter button').forEach(b => {
     b.onclick = () => {
-      S.filterSide = b.dataset.f;
-      document.querySelectorAll('#sidefilter button').forEach(x =>
-        x.classList.toggle('on', x === b));
+      if (!S.q) browseSide = b.dataset.f;
+      setFilter(b.dataset.f);
       renderList();
     };
   });
@@ -1110,6 +1179,9 @@
 
   // keyboard
   document.addEventListener('keydown', e => {
+    if (e.isComposing || files.open || e.defaultPrevented) return;
+    if (e.key === 'Escape') showLayers(false);
+    if (e.key === ' ' && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible')) return;
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea';
     if (helpEl.classList.contains('on')) {
@@ -1128,7 +1200,7 @@
       e.preventDefault(); searchEl.focus(); searchEl.select(); return;
     }
     if (typing) {
-      if (e.key === 'Enter') {
+      if (e.target === searchEl && e.key === 'Enter') {
         const arr = filtered();
         if (arr.length) { select(arr[0]); scrollSelIntoView(); }
         searchEl.blur();
@@ -1159,30 +1231,97 @@
   }
 
   // ------------------------------------------------------------- export
+  const files = $('#files');
+  const scope = $('#scope');
+  const csvButton = $('#download-csv');
+  const fileInput = $('#progress-file');
+
+  function exportParts() {
+    if (scope.value === 'filtered') return filtered();
+    if (scope.value === 'remaining') return sorted.filter(c => !placed.has(c.d));
+    return sorted;
+  }
+
+  function updateExportCount() {
+    const n = exportParts().length;
+    csvButton.textContent = '下载 CSV · ' + n + ' 项';
+    csvButton.disabled = !n;
+  }
+
+  function openFiles() {
+    $('#file-error').textContent = '';
+    scope.value = 'all';
+    updateExportCount();
+    files.showModal();
+  }
+
+  function download(text, type, suffix) {
+    try {
+      const blob = new Blob([text], { type });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (DATA.title || 'pcb') + suffix;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      files.close();
+      toast('已请求下载 ' + a.download);
+    } catch (error) {
+      $('#file-error').textContent = '下载失败：' + error.message;
+    }
+  }
+
+  $('#backup').onclick = () => {
+    const progress = { version: 2, boardId: DATA.boardId, placed: [...placed] };
+    download(JSON.stringify(progress), 'application/json', '_贴装进度.json');
+  };
+  $('#restore').onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    fileInput.value = '';
+    $('#file-error').textContent = '';
+    try {
+      const saved = JSON.parse(await file.text());
+      if (saved.version !== 2 || saved.boardId !== DATA.boardId ||
+          !Array.isArray(saved.placed) || !saved.placed.every(d => BY_DES.has(d))) {
+        throw new Error();
+      }
+      const next = new Set(saved.placed);
+      if (!files.open || !confirm('恢复 ' + next.size + ' 个已贴元件，覆盖当前进度？')) return;
+      placed.clear();
+      next.forEach(d => placed.add(d));
+      savePlaced();
+      renderList();
+      renderDetail();
+      draw();
+      files.close();
+      toast('已恢复贴装进度');
+    } catch (error) {
+      $('#file-error').textContent = '备份格式错误或与本板不匹配，未更改进度';
+    }
+  };
+
+  scope.onchange = updateExportCount;
+  csvButton.onclick = exportCsv;
   function exportCsv() {
     const rows = [['位号', '层', '值', '型号', '封装', '板内X(mm)', '板内Y(mm)',
       '原始X(mm)', '原始Y(mm)', '旋转', '焊盘数', '已贴']];
-    COMPS.slice().sort((a, b) => a.d.localeCompare(b.d, 'en', { numeric: true }))
-      .forEach(c => {
-        rows.push([c.d, c.side === 'top' ? '顶层' : '底层', c.disp || '', c.comment || '',
-          c.fp || '', fmt(c.x - BOARD.x0, 3), fmt(c.y - BOARD.y0, 3),
-          fmt(c.x, 3), fmt(c.y, 3), ((c.rot % 360 + 360) % 360).toFixed(0),
-          String(c.n), placed.has(c.d) ? '是' : '']);
-      });
-    const csv = '\ufeff' + rows.map(r =>
-      r.map(v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')
-    ).join('\r\n');
-    try {
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = (DATA.title || 'pcb') + '_贴片清单.csv';
-      document.body.appendChild(a); a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-      toast('已导出贴片清单 CSV');
-    } catch (err) {
-      toast('导出失败：' + err.message);
+    for (const c of exportParts()) {
+      rows.push([c.d, c.side === 'top' ? '顶层' : '底层', c.disp || '', c.comment || '',
+        c.fp || '', fmt(c.x - BOARD.x0, 3), fmt(c.y - BOARD.y0, 3),
+        fmt(c.x, 3), fmt(c.y, 3), Number(((c.rot % 360 + 360) % 360).toFixed(3)),
+        c.n, placed.has(c.d) ? '是' : '']);
     }
+    function cell(value, column) {
+      let text = String(value);
+      // Only free-text fields need spreadsheet formula protection.
+      if (column < 5 && /^\s*[=+@-]/.test(text)) text = "'" + text;
+      return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    }
+    const csv = '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n');
+    const suffix = { all: '', filtered: '_筛选', remaining: '_未贴' }[scope.value];
+    download(csv, 'text/csv;charset=utf-8', '_贴片清单' + suffix + '.csv');
   }
 
   // ------------------------------------------------------------- boot
@@ -1216,7 +1355,8 @@
     hideHint();
   }
 
-  window.addEventListener('resize', () => { resize(); });
+  const stageObserver = new ResizeObserver(resize);
+  stageObserver.observe(stage);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
