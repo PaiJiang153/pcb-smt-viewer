@@ -327,6 +327,12 @@ try {
   await repeatedReferences();
   await coincidentParts();
   await copyFile(path.join(root, 'disp_easyeda_pro/Daaga1.3V_贴片定位图.html'), html);
+  const mouse = await open();
+  await mouse.setViewportSize({ width: 390, height: 600 });
+  await mouse.fill('#search', '10k');
+  await mouse.click('[data-d="R3"] .des');
+  assert.equal(await mouse.innerText('#detail .des'), 'R3');
+  await mouse.close();
   await layout(false);
   await layout(true);
   await bom(false);

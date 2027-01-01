@@ -314,8 +314,6 @@ main{position:relative}
 }
 @media(max-width:459px) and (max-height:650px), (max-width:540px) and (orientation:portrait) and (max-height:650px){
   main{grid-template-rows:minmax(125px,1fr) auto 235px;overflow:auto}
-  main:has(#search:focus){grid-template-rows:0 0 100%}
-  main:has(#search:focus) #detail{display:none}
   main:has(.expanded){grid-template-rows:minmax(0,1fr) auto 0}
 }
 
