@@ -501,6 +501,7 @@ class _KiCadParser:
             pat = child(pad, "at")
             px = num(pat[1]) if pat is not None else 0.0
             py = num(pat[2]) if pat is not None else 0.0
+            # Pad centers are local, but KiCad stores pad angles in board coordinates.
             pang = num(pat[3]) if pat is not None and len(pat) > 3 else 0.0
             ax, ay = tf(px, py)
             size = child(pad, "size")
@@ -530,7 +531,7 @@ class _KiCadParser:
                 add_warning(self.data, "焊盘形状 %s 按矩形近似" % pshape)
             pads.append({
                 "x": rnd(ax), "y": rnd(ay), "w": rnd(w), "h": rnd(h),
-                "s": shape, "r": round(-(fangle + pang) % 360, 2),
+                "s": shape, "r": round(pang % 360, 2),
                 "l": pl, "c": idx, "p": pname, "hole": rnd(hole),
             })
 

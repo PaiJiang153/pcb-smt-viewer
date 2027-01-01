@@ -1048,7 +1048,12 @@ def _polylines_from_layer(res):
 
 def _outline_from_result(res):
     contours = [[[p[0], p[1]] for p in c] for c in res.regions]
-    chained = _chain_contours(_polylines_from_layer(res))
+    # Duplicated mechanical strokes otherwise chain back to their own start.
+    unique = {}
+    for line in _polylines_from_layer(res):
+        points = tuple(map(tuple, line))
+        unique[min(points, points[::-1])] = line
+    chained = _chain_contours(list(unique.values()))
     contours.extend(chained)
     scored = []
     for c in contours:
@@ -1774,61 +1779,44 @@ def _component_bb_from_pads(comps, top_pads, bottom_pads):
     顺便把找到的焊盘回挂到元件（pad["c"]），这样网页能显示焊盘数、点选框也更准。"""
     idx_top = _PadIndex(top_pads, cell=1.5)
     idx_bottom = _PadIndex(bottom_pads, cell=1.5)
+    # Compare candidate centers before assigning pads, so a neighboring part
+    # cannot claim a pad solely because it occurred earlier in the CSV.
+    candidates = {}
     for ci, c in enumerate(comps):
         cx, cy = c["x"], c["y"]
-
-        def fallback():
-            # 网页的封装预览会直接读 c.bb，所以每个元件都必须有一个框
-            c["bb"] = [common.rnd(cx - 1.0), common.rnd(cy - 0.6),
-                       common.rnd(cx + 1.0), common.rnd(cy + 0.6)]
-
+        c["bb"] = [common.rnd(cx - 1.0), common.rnd(cy - 0.6),
+                   common.rnd(cx + 1.0), common.rnd(cy + 0.6)]
         idx = idx_bottom if c.get("side") == "bottom" else idx_top
         if not idx.grid:
-            idx = idx_top if idx is idx_bottom else idx_bottom
-        if not idx.grid:
-            fallback()
             continue
-        d = idx.nearest(cx, cy, 30.0)
-        if d is None:
-            fallback()
+        nearest = idx.nearest(cx, cy, 6.0)
+        if nearest is None:
             continue
-        d1 = max(d[0], 0.4)
-        radius = min(6.0, max(1.2, d1 * 2.5))
-        x0 = y0 = 1e9
-        x1 = y1 = -1e9
-        hit = 0
-        owned = []
-        cidx = idx.cell
-        kx, ky = int(math.floor(cx / cidx)), int(math.floor(cy / cidx))
-        reach = int(math.ceil(radius / cidx))
+        radius = min(6.0, max(1.2, nearest[0] * 2.5))
+        kx, ky = int(math.floor(cx / idx.cell)), int(math.floor(cy / idx.cell))
+        reach = int(math.ceil(radius / idx.cell))
         for dx in range(-reach, reach + 1):
             for dy in range(-reach, reach + 1):
-                for px, py, extra in idx.grid.get((kx + dx, ky + dy), ()):
-                    if math.hypot(px - cx, py - cy) > radius:
-                        continue
-                    hit += 1
-                    if hit > 80:
-                        break
-                    x0 = min(x0, px)
-                    y0 = min(y0, py)
-                    x1 = max(x1, px)
-                    y1 = max(y1, py)
-                    if isinstance(extra, dict) and \
-                            extra.get("c", common.NO_COMPONENT) == common.NO_COMPONENT:
-                        owned.append(extra)
-        if hit and x1 > x0 and y1 > y0 and (x1 - x0) < 25.0 and (y1 - y0) < 25.0:
-            pad = 0.25
-            c["bb"] = [common.rnd(x0 - pad), common.rnd(y0 - pad),
-                       common.rnd(x1 + pad), common.rnd(y1 + pad)]
-            # attribute the nearby copper flashes to this component (best effort;
-            # a pad belongs to at most one component)
-            if owned:
-                for pd in owned:
-                    pd["c"] = ci
-                    pd.setdefault("p", "")
-                c["np"] = len(owned)
-        else:
-            fallback()
+                for px, py, pad in idx.grid.get((kx + dx, ky + dy), ()):
+                    distance = math.hypot(px - cx, py - cy)
+                    prior = candidates.get(id(pad))
+                    if distance <= radius and (prior is None or distance < prior[0]):
+                        candidates[id(pad)] = (distance, ci, pad)
+    owned = {}
+    for _distance, ci, pad in candidates.values():
+        pad["c"] = ci
+        owned.setdefault(ci, []).append(pad)
+    for ci, pads in owned.items():
+        c = comps[ci]
+        cx, cy = c["x"], c["y"]
+        c["np"] = len(pads)
+        # The placement anchor must remain clickable even for offset flashes.
+        c["bb"] = [
+            common.rnd(min(cx, min(p["x"] - p["w"] / 2 for p in pads))),
+            common.rnd(min(cy, min(p["y"] - p["h"] / 2 for p in pads))),
+            common.rnd(max(cx, max(p["x"] + p["w"] / 2 for p in pads))),
+            common.rnd(max(cy, max(p["y"] + p["h"] / 2 for p in pads))),
+        ]
 
 
 def parse(root, out_dir=None, centroid=None, title=None, spur_trim=True, **opts):

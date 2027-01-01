@@ -64,7 +64,7 @@ const ok = (cond, msg) => { if (!cond) fails.push(msg); return cond; };
 const log = (...a) => console.log(...a);
 
 const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage"] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ offline: true, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 page.on("console", (m) => { if (m.type() === "error") errors.push("[console] " + m.text()); });
 page.on("pageerror", (e) => errors.push("[pageerror] " + e.message));
 page.on("requestfailed", (r) => errors.push("[requestfailed] " + r.url()));
