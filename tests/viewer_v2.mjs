@@ -255,7 +255,7 @@ async function layout(mobile) {
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#toast')).opacity === '0');
   await page.screenshot({ path: path.join(root, mobile ? 'mobile.png' : 'desktop.png') });
   if (mobile) {
-    for (const [width, height] of [[390, 844], [320, 568], [568, 320], [844, 390]]) {
+    for (const [width, height] of [[390, 844], [320, 568], [500, 360], [568, 320], [844, 390]]) {
       await page.setViewportSize({ width, height });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       for (const selector of ['#btn-csv', '#cv', '#search', '#list', '#dt-check']) {

@@ -299,6 +299,8 @@ main{position:relative}
 }
 @media(max-width:540px),(max-width:640px) and (orientation:portrait){
   .brand{display:none}
+}
+@media(max-width:459px),(max-width:640px) and (orientation:portrait){
   main{grid-template-columns:100%;grid-template-rows:minmax(0,1fr) auto min(42%,360px)}
   #side{grid-row:3;overflow:hidden;border-top:1px solid var(--line);border-right:none}
   #detail{grid-row:2}
@@ -310,8 +312,8 @@ main{position:relative}
   .sideseg button,.tools .tb{padding:0 5px}
   .sideseg b{display:none}
 }
-@media(max-width:540px) and (max-height:580px){
-  main{grid-template-rows:minmax(125px,1fr) auto 185px;overflow:auto}
+@media(max-width:459px) and (max-height:650px), (max-width:540px) and (orientation:portrait) and (max-height:650px){
+  main{grid-template-rows:minmax(125px,1fr) auto 235px;overflow:auto}
   main:has(#search:focus){grid-template-rows:0 0 100%}
   main:has(#search:focus) #detail{display:none}
   main:has(.expanded){grid-template-rows:minmax(0,1fr) auto 0}
@@ -372,7 +374,6 @@ main{position:relative}
   .group .next{min-height:46px}
 }
 @media(max-width:540px) and (max-height:650px){
-  main{grid-template-rows:minmax(0,1fr) auto 235px}
   .searchbox{padding:5px 8px}
   .row2,.progress{padding-bottom:2px}
 }
