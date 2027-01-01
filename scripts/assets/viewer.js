@@ -23,7 +23,6 @@
   COMPS.forEach(c => { c.pads = []; });
   PADS.forEach(p => { if (COMPS[p.c]) COMPS[p.c].pads.push(p); });
   COMPS.forEach(c => {
-    c.key = c.d;
     c.n = c.pads.length;
     c.bb = c.bb || [c.x, c.y, c.x, c.y];
     const bb = c.bb;
@@ -34,7 +33,25 @@
     c.area = c.w * c.h;
     c.disp = (c.value && c.value.trim()) ? c.value.trim() : (c.comment || c.val || '');
   });
-  const BY_DES = new Map(COMPS.map(c => [c.d, c]));
+  // Reserve real references first. A legacy reference identifies just the
+  // first physical copy, even if the source rows are later reordered.
+  const BY_KEY = new Map(COMPS.map(c => [c.d, null]));
+  const collator = new Intl.Collator('en', { numeric: true });
+  const sorted = COMPS.slice().sort((a, b) =>
+    cmpDes(a.d, b.d) || a.d.localeCompare(b.d) || a.side.localeCompare(b.side) ||
+    a.x - b.x || a.y - b.y || a.rot - b.rot);
+  let copyNumber = 1;
+  for (const c of sorted) {
+    c.key = c.d;
+    if (BY_KEY.get(c.d)) {
+      do {
+        c.key = c.d + '#' + (++copyNumber);
+      } while (BY_KEY.has(c.key));
+    } else {
+      copyNumber = 1;
+    }
+    BY_KEY.set(c.key, c);
+  }
 
   // ------------------------------------------------------------------ utils
   const $ = s => document.querySelector(s);
@@ -64,7 +81,7 @@
       if (raw === null) return;
       const saved = JSON.parse(raw);
       if (!Array.isArray(saved)) throw new Error();
-      const valid = saved.filter(d => BY_DES.has(d));
+      const valid = saved.filter(d => BY_KEY.has(d));
       // V1 keyed by title only. Never silently apply it to a new board.
       if (!legacy || (valid.length && confirm('检测到同名板的旧版进度，恢复匹配的位号吗？'))) {
         valid.forEach(d => placed.add(d));
@@ -498,7 +515,7 @@
   // ------------------------------------------------------------- labels
   const FONT_LABEL = '600 11px "SF Mono",ui-monospace,Menlo,Consolas,monospace';
 
-  function labelText(c) { return c.d; }
+  function labelText(c) { return c.key; }
 
   const byArea = COMPS.slice().sort((a, b) => b.area - a.area);
   function drawOverlays() {
@@ -558,7 +575,7 @@
     // placed badges (screen space)
     applyScreen();
     for (const c of order) {
-      if (!placed.has(c.d)) continue;
+      if (!placed.has(c.key)) continue;
       const [bx, by] = w2s(c.bb[2], c.bb[1]);
       ctx.beginPath();
       ctx.arc(bx, by, 6, 0, Math.PI * 2);
@@ -716,7 +733,7 @@
   const tipEl = $('#tip');
   function updateTip(c, sx, sy) {
     if (!c) { tipEl.classList.remove('on'); return; }
-    tipEl.innerHTML = '<b>' + esc(c.d) + '</b>' +
+    tipEl.innerHTML = '<b>' + esc(c.key) + '</b>' +
       esc(c.disp || '—') +
       '<span class="m"> · ' + (c.side === 'top' ? '顶层' : '底层') +
       ' · ' + ((Math.round(c.rot) % 360 + 360) % 360) + '°</span>';
@@ -742,7 +759,7 @@
   // ------------------------------------------------------------- selection
   function select(desOrComp, opts) {
     opts = opts || {};
-    const c = typeof desOrComp === 'string' ? BY_DES.get(desOrComp) : desOrComp;
+    const c = typeof desOrComp === 'string' ? BY_KEY.get(desOrComp) : desOrComp;
     if (!c) return;
     S.sel = c;
     S.flash = 1;
@@ -792,14 +809,12 @@
   const listEl = $('#list');
   const searchEl = $('#search');
 
-  const collator = new Intl.Collator('en', { numeric: true });
-  const sorted = COMPS.slice().sort((a, b) => cmpDes(a.d, b.d));
   const normalize = text => text.normalize('NFKC').toLowerCase().replace(/μ/g, 'u');
   const groups = [];
   const groupByKey = new Map();
   for (const c of sorted) {
-    c.search = normalize([c.d, c.disp, c.comment, c.val, c.mpn, c.fp, c.n].join(' '));
-    c.ref = normalize(c.d);
+    c.search = normalize([c.key, c.disp, c.comment, c.val, c.mpn, c.fp, c.n].join(' '));
+    c.ref = normalize(c.key);
     const value = String(c.value || c.val || c.comment || '').trim();
     const model = String(c.mpn || c.comment || '').trim();
     const fp = String(c.fp || '').trim();
@@ -819,7 +834,7 @@
     const buckets = [[], [], [], []];
     for (const c of sorted) {
       if (S.filterSide === 'cur' && c.side !== S.side) continue;
-      if (!S.bom && S.onlyUnplaced && placed.has(c.d)) continue;
+      if (!S.bom && S.onlyUnplaced && placed.has(c.key)) continue;
       if (q && !tokens.every(t => c.search.includes(t))) continue;
       let rank = 3;
       if (c.ref === q) rank = 0;
@@ -830,7 +845,7 @@
     return buckets.flat();
   }
 
-  function unplaced(c) { return !placed.has(c.d); }
+  function unplaced(c) { return !placed.has(c.key); }
   function remaining(group) { return group.parts.filter(unplaced); }
   function sideName(side) { return side === 'top' ? '顶层' : '底层'; }
 
@@ -840,7 +855,7 @@
     const row = document.createElement('div');
     row.className = 'group';
     row.dataset.group = group.id;
-    const refs = group.parts.map(c => c.d).join('、');
+    const refs = group.parts.map(c => c.key).join('、');
     const model = group.model === group.value ? '' : group.model;
     const spec = [group.fp, model].filter(Boolean).join(' · ');
     row.innerHTML =
@@ -858,13 +873,13 @@
 
   function partRow(c) {
     const row = document.createElement('div');
-    const done = placed.has(c.d);
+    const done = placed.has(c.key);
     row.className = 'row' + (done ? ' placed' : '');
-    row.dataset.d = c.d;
+    row.dataset.d = c.key;
     row.innerHTML =
       '<input class="chk" type="checkbox"' + (done ? ' checked' : '') +
-      ' aria-label="标记 ' + esc(c.d) + ' 已贴">' +
-      '<button class="des" title="' + esc(c.d) + '">' + esc(c.d) + '</button>' +
+      ' aria-label="标记 ' + esc(c.key) + ' 已贴">' +
+      '<button class="des" title="' + esc(c.key) + '">' + esc(c.key) + '</button>' +
       '<span class="mid"><span class="val">' + esc(c.disp || '—') + '</span>' +
       '<span class="fp">' + esc(c.fp || '') + '</span></span>' +
       '<span class="sb ' + c.side + '">' + (c.side === 'top' ? '顶' : '底') + '</span>';
@@ -958,7 +973,7 @@
     const rot = ((c.rot % 360) + 360) % 360;
     const rots = { 0: '0°', 90: '90°', 180: '180°', 270: '270°' };
     detailEl.innerHTML =
-      '<div class="ch"><span class="des">' + esc(c.d) + '</span>' +
+      '<div class="ch"><span class="des">' + esc(c.key) + '</span>' +
       '<span class="summary">' + esc(c.disp) + ' · ' + fmt(rot, 1) + '°</span>' +
       '<button id="dt-more" aria-expanded="false">详情</button>' +
       '<span class="sb ' + c.side + '">' + (c.side === 'top' ? '顶层' : '底层') + '</span>' +
@@ -975,8 +990,8 @@
       '</dl>' +
       '<div class="acts">' +
       '<button id="dt-prev" title="上一个 (↑)">◀</button>' +
-      '<button id="dt-check" class="' + (placed.has(c.d) ? '' : 'primary') + '">' +
-      (placed.has(c.d) ? '✓ 已贴' : '标记已贴') + '</button>' +
+      '<button id="dt-check" class="' + (placed.has(c.key) ? '' : 'primary') + '">' +
+      (placed.has(c.key) ? '✓ 已贴' : '标记已贴') + '</button>' +
       '<button id="dt-next" title="下一个 (↓)">▶</button>' +
       '</div>';
     detailEl.classList.remove('expanded');
@@ -999,8 +1014,10 @@
     if (!arr.length) return;
     const cur = S.sel;
     const sameGroup = !group || (cur && cur.group === group);
-    const next = sameGroup && cur ? arr.find(c => cmpDes(c.d, cur.d) > 0) || arr[0] : arr[0];
-    select(next);
+    const index = arr.indexOf(cur);
+    if (index >= 0) select(arr[(index + 1) % arr.length]);
+    else if (sameGroup && cur) select(arr.find(c => cmpDes(c.key, cur.key) > 0) || arr[0]);
+    else select(arr[0]);
   }
 
   function cmpDes(a, b) {
@@ -1105,7 +1122,7 @@
 
   // ------------------------------------------------------------- placed
   function togglePlaced(c) {
-    if (placed.has(c.d)) placed.delete(c.d); else placed.add(c.d);
+    if (placed.has(c.key)) placed.delete(c.key); else placed.add(c.key);
     savePlaced();
     if (S.onlyUnplaced) renderList();
     else {
@@ -1122,11 +1139,11 @@
     }
     renderDetail();
     draw();
-    if (placed.has(c.d)) {
+    if (placed.has(c.key)) {
       const mode = S.bom;
-      toast(c.d + ' 已标记为已贴');
+      toast(c.key + ' 已标记为已贴');
       setTimeout(() => {
-        if (S.sel === c && placed.has(c.d) && !files.open && S.bom === mode) {
+        if (S.sel === c && placed.has(c.key) && !files.open && S.bom === mode) {
           stepNextUnplaced(mode ? c.group : null);
         }
       }, 140);
@@ -1237,7 +1254,7 @@
     }
     const row = e.target.closest('.row');
     if (!row) return;
-    const c = BY_DES.get(row.dataset.d);
+    const c = BY_KEY.get(row.dataset.d);
     if (!c) return;
     if (e.target.classList.contains('chk')) {
       togglePlaced(c);
@@ -1248,7 +1265,7 @@
   listEl.addEventListener('mouseover', e => {
     const row = e.target.closest('.row');
     if (!row) return;
-    const c = BY_DES.get(row.dataset.d);
+    const c = BY_KEY.get(row.dataset.d);
     if (c && S.hover !== c) { S.hover = c; draw(); }
   });
 
@@ -1399,7 +1416,7 @@
       if (!S.bom) return entries;
       return entries.flatMap(group => S.onlyUnplaced ? remaining(group) : group.parts);
     }
-    if (scope.value === 'remaining') return sorted.filter(c => !placed.has(c.d));
+    if (scope.value === 'remaining') return sorted.filter(c => !placed.has(c.key));
     return sorted;
   }
 
@@ -1445,7 +1462,7 @@
     try {
       const saved = JSON.parse(await file.text());
       if (saved.version !== 2 || saved.boardId !== DATA.boardId ||
-          !Array.isArray(saved.placed) || !saved.placed.every(d => BY_DES.has(d))) {
+          !Array.isArray(saved.placed) || !saved.placed.every(d => BY_KEY.has(d))) {
         throw new Error();
       }
       const next = new Set(saved.placed);
@@ -1472,7 +1489,7 @@
       rows.push([c.d, c.side === 'top' ? '顶层' : '底层', c.disp || '', c.group.model,
         c.fp || '', fmt(c.x - BOARD.x0, 3), fmt(c.y - BOARD.y0, 3),
         fmt(c.x, 3), fmt(c.y, 3), Number(((c.rot % 360 + 360) % 360).toFixed(3)),
-        c.n, placed.has(c.d) ? '是' : '']);
+        c.n, placed.has(c.key) ? '是' : '']);
     }
     const csv = encodeCsv(rows);
     const suffix = { all: '', filtered: '_筛选', remaining: '_未贴' }[scope.value];
@@ -1495,7 +1512,7 @@
       const left = remaining(group);
       const total = group.parts.length;
       rows.push([group.value, group.fp, group.model, sideName(group.side),
-        left.map(c => c.d).join('、'), total, total - left.length, left.length]);
+        left.map(c => c.key).join('、'), total, total - left.length, left.length]);
     }
     return rows;
   }
@@ -1559,7 +1576,7 @@
       select: d => select(d, { zoom: true }),
       setSide,
       fit,
-      togglePlaced: d => togglePlaced(BY_DES.get(d)),
+      togglePlaced: d => togglePlaced(BY_KEY.get(d)),
       zoomAt
     };
     window.__SMT_READY = true;

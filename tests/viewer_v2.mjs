@@ -115,6 +115,34 @@ async function smallBoard() {
   await page.close();
 }
 
+async function repeatedReferences() {
+  const data = JSON.parse(await readFile(path.join(root, 'disp_kicad/pcb_data.json'), 'utf8'));
+  const first = data.components[0];
+  const copy = { ...first, x: first.x + 5, bb: null };
+  const index = data.components.push(copy) - 1;
+  for (const pad of data.pads.filter(p => p.c === 0)) {
+    data.pads.push({ ...pad, x: pad.x + 5, c: index });
+  }
+  const input = path.join(root, 'panel.json');
+  await writeFile(input, JSON.stringify(data));
+  execFileSync(process.env.PYTHON || 'python3', ['scripts/build_html.py', input, html, '--no-readme']);
+  const page = await open();
+  await page.fill('#search', '10k');
+  await page.click('#bom');
+  await page.click('.next');
+  await page.click('#dt-check');
+  await page.waitForFunction(() => window.__SMT.state.sel.key === 'R1#2');
+  assert.match(await page.innerText('.counts'), /剩余 1/);
+  await page.click('#btn-csv');
+  assert.ok((await download(page, '#bom-csv')).includes(',R1#2,2,1,1'));
+  await page.reload();
+  assert.ok(await page.isChecked('[data-d="R1"] input'));
+  assert.ok(!await page.isChecked('[data-d="R1#2"] input'));
+  await page.click('[data-d="R1#2"] input');
+  assert.equal(await page.innerText('#ptext'), '2 / 4');
+  await page.close();
+}
+
 async function revisedBoard() {
   const page = await open();
   await page.click('[data-d="R1"] input');
@@ -275,6 +303,7 @@ try {
   await progress();
   await smallBoard();
   await revisedBoard();
+  await repeatedReferences();
   await copyFile(path.join(root, 'disp_easyeda_pro/Daaga1.3V_贴片定位图.html'), html);
   await layout(false);
   await layout(true);

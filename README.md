@@ -57,6 +57,7 @@ source/…                    ← original project, extracted when the input was
 ### BOM placement
 
 - Press G to switch between BOM and reference views. Both share progress and show up to 60 rows per page. Groups match value, footprint, model (MPN with comment fallback) and board side. Missing fields may group distinct parts together.
+- Repeated references get distinct checklist labels such as R1 and R1#2, ordered by side and position. A previously saved R1 mark applies only to the first copy. Verify older panel progress manually. Placement CSV preserves the original reference and coordinates.
 - Search by reference or specification. Each matching group shows total, placed and remaining counts. The unplaced filter hides completed groups. Select a group to highlight its members on the board. Choose **下一颗** or press N to locate the next unplaced member. Use Tab and Enter to operate buttons. Placement marks one part at a time.
 - BOM CSV and HTML reports cover the full board and list remaining references per group. Open the snapshot offline to print or save as PDF. Use JSON backups to resume work. The regular placement CSV's current-list scope includes all matching pages, expanding matched groups and respecting the unplaced filter.
 
