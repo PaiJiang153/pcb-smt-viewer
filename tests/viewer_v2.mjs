@@ -123,6 +123,8 @@ async function revisedBoard() {
   part.value = '1µF';
   part.comment = '=A1,"B"\rtest';
   part.rot = -22.5;
+  part.mpn = '=中文,"电容"\n<img src=x>';
+  data.title = '实验板 <script>test</script>';
   const input = path.join(root, 'revision.json');
   await writeFile(input, JSON.stringify(data));
   execFileSync(process.env.PYTHON || 'python3', ['scripts/build_html.py', input, html, '--no-readme']);
@@ -132,6 +134,83 @@ async function revisedBoard() {
   const [row] = await checkBoard(page, 'filtered', 1);
   assert.ok(row.includes(`1µF,"'=A1,""B""\rtest",`));
   assert.ok(row.endsWith(',-15.000,337.5,2,'));
+  await page.click('#bom');
+  await page.click('.next');
+  await page.click('#dt-check');
+  assert.ok(await page.isDisabled('.next'));
+  await page.check('#only-unplaced');
+  assert.equal(await page.locator('.group').count(), 0);
+  await page.click('#btn-csv');
+  const bomCsv = await download(page, '#bom-csv');
+  assert.ok(bomCsv.includes(`"'=中文,""电容""\n<img src=x>"`));
+  await page.click('#btn-csv');
+  await page.setContent(await download(page, '#report'));
+  assert.equal(await page.locator('img,script').count(), 0);
+  assert.match(await page.innerText('h1'), /实验板 <script>/);
+  assert.ok((await page.textContent('tbody')).includes(part.mpn));
+  await page.close();
+}
+
+async function bom(mobile) {
+  const page = await open(mobile);
+  const activate = selector => mobile ? page.tap(selector) : page.click(selector);
+  if (mobile) await activate('#bom');
+  else await page.keyboard.press('g');
+  await page.fill('#search', '10k 0805');
+  assert.equal(await page.locator('.group').count(), 1);
+  assert.equal(await page.locator('.group input').count(), 0);
+  assert.match(await page.innerText('.counts'), /共 8\s+已贴 0\s+剩余 8/);
+  if (mobile) await activate('.overview');
+  else await page.press('.overview', 'Enter');
+  assert.equal(await page.innerText('.group.sel strong'), '10k');
+  assert.equal(await page.innerText('#detail .des'), 'R3');
+  assert.equal(await page.innerText('#ptext'), '0 / 45');
+  assert.ok(await page.evaluate(() => {
+    const canvas = document.querySelector('#cv');
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let cyan = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === 88 && pixels[i + 1] === 217 && pixels[i + 2] === 255) cyan++;
+    }
+    return cyan > 10;
+  }));
+  await activate('.next');
+  assert.equal(await page.innerText('#detail .des'), 'R4');
+  assert.equal(await page.innerText('#ptext'), '0 / 45');
+  await activate('#dt-check');
+  await page.waitForFunction(() => window.__SMT.state.sel.d === 'R5');
+  assert.match(await page.innerText('.counts'), /共 8\s+已贴 1\s+剩余 7/);
+  await activate('#bom');
+  assert.ok(await page.isChecked('[data-d="R4"] input'));
+  await activate('#bom');
+  await page.fill('#search', 'R0805');
+  await activate('.group.sel .overview');
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#toast')).opacity === '0');
+  await page.screenshot({ path: path.join(root, mobile ? 'bom-mobile.png' : 'bom-desktop.png') });
+  if (mobile) {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await activate('.group.sel .next');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await page.innerText('#ptext'), '1 / 45');
+  } else {
+    await page.keyboard.press('n');
+    assert.equal(await page.innerText('#detail .des'), 'R5');
+    await page.click('#btn-csv');
+    const csv = await download(page, '#bom-csv');
+    assert.ok(csv.startsWith('\ufeff值,封装,型号,层,未贴位号,总数,已贴,未贴'));
+    assert.equal(csv.split('\r\n').length, 22);
+    assert.match(csv, /10k,R0805,10k,顶层,R3、R5、R6、R9、R14、R17、R18,8,1,7/);
+    await page.click('#btn-csv');
+    const report = await download(page, '#report');
+    await page.setContent(report);
+    assert.equal(await page.locator('tbody tr').count(), 21);
+    assert.match(await page.innerText('p'), /共 45 颗 · 已贴 1 · 未贴 44/);
+    const row = page.locator('tbody tr').filter({ hasText: 'R3、R5' });
+    assert.deepEqual((await row.locator('td').allTextContents()).slice(-3), ['8', '1', '7']);
+    const pdf = await page.pdf({ preferCSSPageSize: true });
+    assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
+  }
   await page.close();
 }
 
@@ -191,6 +270,8 @@ try {
   await copyFile(path.join(root, 'disp_easyeda_pro/Daaga1.3V_贴片定位图.html'), html);
   await layout(false);
   await layout(true);
+  await bom(false);
+  await bom(true);
   assert.deepEqual(errors, []);
   console.log('V2 offline desktop, touch, search, progress and downloads passed');
 } finally {

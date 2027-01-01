@@ -1460,16 +1460,66 @@
         fmt(c.x, 3), fmt(c.y, 3), Number(((c.rot % 360 + 360) % 360).toFixed(3)),
         c.n, placed.has(c.d) ? '是' : '']);
     }
-    function cell(value, column) {
-      let text = String(value);
-      // Only free-text fields need spreadsheet formula protection.
-      if (column < 5 && /^\s*[=+@-]/.test(text)) text = "'" + text;
-      return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
-    }
-    const csv = '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n');
+    const csv = encodeCsv(rows);
     const suffix = { all: '', filtered: '_筛选', remaining: '_未贴' }[scope.value];
     download(csv, 'text/csv;charset=utf-8', '_贴片清单' + suffix + '.csv');
   }
+
+  function encodeCsv(rows) {
+    function cell(value, column) {
+      let text = String(value);
+      // Both exports put free text in columns 0–4 and numeric data after it.
+      if (column < 5 && /^\s*[=+@＝＋＠－-]/u.test(text)) text = "'" + text;
+      return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    }
+    return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n');
+  }
+
+  function summaryRows() {
+    const rows = [['值', '封装', '型号', '层', '未贴位号', '总数', '已贴', '未贴']];
+    for (const group of groups) {
+      const left = remaining(group);
+      const total = group.parts.length;
+      rows.push([group.value, group.fp, group.model, sideName(group.side),
+        left.map(c => c.d).join('、'), total, total - left.length, left.length]);
+    }
+    return rows;
+  }
+
+  $('#bom-csv').onclick = () => {
+    download(encodeCsv(summaryRows()), 'text/csv;charset=utf-8', '_BOM汇总.csv');
+  };
+
+  $('#report').onclick = () => {
+    const [head, ...rows] = summaryRows();
+    const title = esc(DATA.title || 'PCB') + ' · 贴装进度';
+    const total = COMPS.length;
+    const rowHtml = (row, tag) => '<tr>' +
+      row.map(value => '<' + tag + '>' + esc(value) + '</' + tag + '>').join('') + '</tr>';
+    const report = `<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+  @page{size:landscape;margin:12mm}
+  body{margin:2em auto;padding:0 1em;max-width:1200px;color:#172b38;font:14px/1.5 system-ui,sans-serif}
+  h1{font-size:1.5em;overflow-wrap:anywhere}
+  section{overflow:auto}
+  table{border-collapse:collapse;width:100%;min-width:760px;text-align:left}
+  th,td{border:1px solid #a5b4bf;padding:.45em;vertical-align:top}
+  th{background:#e3edf0;white-space:nowrap}
+  td{overflow-wrap:anywhere;white-space:pre-wrap}
+  td:nth-child(5){width:30%}
+  td:nth-last-child(-n+3){text-align:right;font-variant-numeric:tabular-nums}
+  tr{break-inside:avoid}
+  @media print{body{margin:0;padding:0;font-size:9pt}section{overflow:visible}table{min-width:0}}
+</style>
+<h1>${title}</h1>
+<p>${esc(new Date().toLocaleString('zh-CN'))}　全板 ${rows.length} 组 · 共 ${total} 颗 · 已贴 ${placed.size} · 未贴 ${total - placed.size}</p>
+<section><table><thead>${rowHtml(head, 'th')}</thead>
+<tbody>${rows.map(row => rowHtml(row, 'td')).join('')}</tbody></table></section></html>`;
+    download(report, 'text/html;charset=utf-8', '_贴装进度.html');
+  };
 
   // ------------------------------------------------------------- boot
   function boot() {
