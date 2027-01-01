@@ -17,7 +17,7 @@ n=0
 
 check() { # <format> <fixture> <expected-substring>
   local fmt="$1" fx="$2" want="$3"
-  [ -e "$fx" ] || { echo "SKIP  $fmt  ($fx not present — run tests/fetch_fixtures.sh)"; return; }
+  [ -e "$fx" ] || { echo "FAIL  $fmt  (missing bundled fixture $fx)"; fail=$((fail+1)); return; }
   n=$((n+1))
   echo "==> $fmt  $fx"
   local log="$OUT/$n-$fmt.log"

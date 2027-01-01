@@ -51,6 +51,12 @@ source/…                      ← 输入是 zip 时解出来的原始工程
 - **导出**：选择全板、当前列表或全板未贴，核对数量后下载 UTF-8 BOM CSV。以公式符号开头的文本会加单引号。
 - **快捷键**：`/` 搜索、`↑↓` 切换、`T`/`B` 层面、`F` 适配、`+`/`-` 缩放、`空格` 标记、`Esc` 取消。
 
+### BOM 分组贴装
+
+- 按 G 切换 BOM 和位号列表，共享进度，每页最多 60 行。按值、封装、型号（优先 MPN，缺失时用备注）和板面分组。源数据缺失可能使不同器件归入同组，请核对原板资料。
+- 搜索位号或规格，命中任一成员就显示全组的总数、已贴和剩余数。「仅未贴」隐藏完成组。点组名查看板图中的同组高亮，点「下一颗」或按 N 定位组内未贴器件。用 Tab 和 Enter 操作按钮，每次只标记一颗。
+- BOM CSV 和 HTML 报告汇总全板，列出每组未贴位号。离线打开报告即可打印或另存 PDF。恢复进度请用 JSON。普通贴片 CSV 的「当前列表」覆盖所有匹配页，按匹配组和未贴筛选导出。
+
 ## 安装
 
 ### 装成 DeepSeek Harness skill（推荐）
@@ -134,8 +140,10 @@ def parse(root, out_dir=None, **opts) -> dict:  # 返回原始 canonical dict
 ## 测试
 
 ```bash
+npm install --no-save --no-package-lock playwright@1.56.1
+./node_modules/.bin/playwright install --only-shell chromium
 python3 tests/test_cli.py          # CLI + olefile
-./tests/run_all.sh                 # 用仓库自带的夹具把所有后端跑一遍
+./tests/run_all.sh                 # 构建随附的 6 个样例，覆盖四种后端
 ./tests/run_all.sh --verify        # Node + Playwright Chromium (desktop + mobile)
 ./tests/fetch_fixtures.sh          # 下载第三方测试板/gerber（见各 PROVENANCE.md）
 ```
@@ -143,6 +151,17 @@ python3 tests/test_cli.py          # CLI + olefile
 仓库里自带的夹具要么是本项目合成的，要么是 MIT 许可的
 （[`Daaga1.3V.epro`](https://github.com/enkhbold470/epro2kicad)）。GPL / 无许可的真实板子**不随仓库分发**，
 由 `fetch_fixtures.sh` 按需下载，来源/commit/许可证都记在各目录的 `PROVENANCE.md` 里。
+
+### 大板基准
+
+CI 在 Python 3.9/3.12 矩阵外另设 Chromium 离线回归和大板检查。在仓库根目录对比第一轮提交和当前版本。合成板包含 5000 个电阻、10000 个焊盘和 100 组。1440×900 无头 Chromium 从 100k 切到全匹配的 0603，交替点击 R2 和 R3。预热 2 轮后取 9 轮中位数，含同步布局，不含后续绘制。CI 断言分页、计数和定位，耗时仅记录。
+
+```bash
+base=$(mktemp -d)
+git archive ddb364b scripts/build_html.py scripts/assets | tar -x -C "$base"
+node tests/benchmark.mjs "$base"
+node tests/benchmark.mjs
+```
 
 ## 已知限制
 

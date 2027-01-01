@@ -800,9 +800,9 @@
   for (const c of sorted) {
     c.search = normalize([c.d, c.disp, c.comment, c.val, c.mpn, c.fp, c.n].join(' '));
     c.ref = normalize(c.d);
-    const value = (c.value || c.val || c.comment || '').trim();
-    const model = (c.mpn || c.comment || '').trim();
-    const fp = (c.fp || '').trim();
+    const value = String(c.value || c.val || c.comment || '').trim();
+    const model = String(c.mpn || c.comment || '').trim();
+    const fp = String(c.fp || '').trim();
     const key = JSON.stringify([value, fp, model, c.side]);
     if (!groupByKey.has(key)) {
       const group = { value, fp, model, side: c.side, parts: [], id: groups.length };
@@ -821,7 +821,10 @@
       if (S.filterSide === 'cur' && c.side !== S.side) continue;
       if (!S.bom && S.onlyUnplaced && placed.has(c.d)) continue;
       if (q && !tokens.every(t => c.search.includes(t))) continue;
-      const rank = c.ref === q ? 0 : c.ref.startsWith(q) ? 1 : c.ref.includes(q) ? 2 : 3;
+      let rank = 3;
+      if (c.ref === q) rank = 0;
+      else if (c.ref.startsWith(q)) rank = 1;
+      else if (c.ref.includes(q)) rank = 2;
       buckets[rank].push(c);
     }
     return buckets.flat();
@@ -848,7 +851,8 @@
       '<span class="refs">' + esc(refs) + '</span>' +
       '<span class="counts">共 ' + total + '　已贴 ' + (total - left) +
       '　<em>剩余 ' + left + '</em></span></button>' +
-      '<button class="next" ' + (left ? '>下一颗' : 'disabled>已完成') + '</button>';
+      '<button class="next" aria-label="' + esc(group.value + ' ' + spec + ' ' + sideName(group.side)) +
+      ' 下一颗未贴" ' + (left ? '>下一颗' : 'disabled>已完成') + '</button>';
     return row;
   }
 
@@ -960,7 +964,7 @@
       '<div class="pv"><canvas id="pv"></canvas><span class="tag">封装预览</span></div>' +
       '<dl>' +
       '<dt>值</dt><dd>' + esc(c.disp || '—') + '</dd>' +
-      '<dt>型号</dt><dd class="small" title="' + esc(c.comment) + '">' + esc(c.comment || '—') + '</dd>' +
+      '<dt>型号</dt><dd class="small" title="' + esc(c.group.model) + '">' + esc(c.group.model || '—') + '</dd>' +
       '<dt>封装</dt><dd class="small" title="' + esc(c.fp) + '">' + esc(c.fp || '—') + '</dd>' +
       '<dt>焊盘</dt><dd>' + c.n + ' 个</dd>' +
       '<dt>板内</dt><dd>' + fmt(xin, 2) + ', ' + fmt(yin, 2) + ' mm</dd>' +
@@ -988,7 +992,7 @@
     drawPreview(c);
   }
 
-  function stepNextUnplaced(group = S.bom && S.sel && S.sel.group) {
+  function stepNextUnplaced(group) {
     const arr = group ? remaining(group) : entries.filter(unplaced);
     if (!arr.length) return;
     const cur = S.sel;
@@ -1117,9 +1121,12 @@
     renderDetail();
     draw();
     if (placed.has(c.d)) {
+      const mode = S.bom;
       toast(c.d + ' 已标记为已贴');
       setTimeout(() => {
-        if (S.sel === c && placed.has(c.d) && !files.open) stepNextUnplaced();
+        if (S.sel === c && placed.has(c.d) && !files.open && S.bom === mode) {
+          stepNextUnplaced(mode ? c.group : null);
+        }
       }, 140);
     }
   }
@@ -1320,9 +1327,10 @@
     }
     if (e.altKey || ((e.ctrlKey || e.metaKey) && e.key !== 'f')) return;
     if (e.key === 'Escape') showLayers(false);
-    if (e.key === ' ' && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible')) return;
+    if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
     const tag = (e.target.tagName || '').toLowerCase();
-    const typing = tag === 'input' || tag === 'textarea';
+    const typing = e.target === searchEl || tag === 'textarea';
+    if (e.key === ' ' && tag === 'input') return;
     if (helpEl.classList.contains('on')) {
       if (e.key === 'Escape' || e.key === 'Enter') {
         e.preventDefault();
@@ -1342,7 +1350,8 @@
       if (e.target === searchEl && e.key === 'Enter') {
         if (S.bom && entries.length) {
           const first = entries[0];
-          select(first.parts.find(unplaced) || first.parts[0]);
+          const exact = first.parts.find(c => c.ref === normalize(S.q));
+          select(exact && (!S.onlyUnplaced || unplaced(exact)) ? exact : first.parts.find(unplaced) || first.parts[0]);
         } else if (entries.length) select(entries[0]);
         searchEl.blur();
       }
@@ -1384,7 +1393,10 @@
   const fileInput = $('#progress-file');
 
   function exportParts() {
-    if (scope.value === 'filtered') return S.bom ? entries.flatMap(g => g.parts) : entries;
+    if (scope.value === 'filtered') {
+      if (!S.bom) return entries;
+      return entries.flatMap(group => S.onlyUnplaced ? remaining(group) : group.parts);
+    }
     if (scope.value === 'remaining') return sorted.filter(c => !placed.has(c.d));
     return sorted;
   }

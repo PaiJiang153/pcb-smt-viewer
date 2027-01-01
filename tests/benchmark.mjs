@@ -74,7 +74,17 @@ try {
     console.log(name, 'median (ms)', timings[4].toFixed(1), timings.map(t => t.toFixed(1)));
   }
   if (!process.argv[2]) {
-    assert.ok(samples.mounted <= 100);
+    assert.equal(samples.mounted, 60);
+    assert.equal(await page.innerText('#results'), '5000 项');
+    await page.click('#page-next');
+    assert.equal(await page.innerText('.row:first-child .des'), 'R61');
+    await page.click('#bom');
+    assert.equal(await page.innerText('#results'), '100 组');
+    await page.click('#page-next');
+    assert.equal(await page.locator('.group').count(), 40);
+    await page.click('.group:first-child .next');
+    assert.equal(await page.innerText('#detail .des'), 'R61');
+    await page.click('#bom');
     await page.fill('#search', 'R5000');
     assert.equal(await page.innerText('#detail .des'), 'R5000');
   }

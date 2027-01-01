@@ -54,6 +54,12 @@ source/…                    ← original project, extracted when the input was
 - **CSV** — preview the count for the whole board, current list or all unplaced parts. Downloads include a UTF-8 BOM and prefix formula-like text with an apostrophe.
 - **Keyboard** — `/` search, `↑↓` next/prev, `T`/`B` side, `F` fit, `+`/`-` zoom, `Space` mark, `Esc` cancel.
 
+### BOM placement
+
+- Press G to switch between BOM and reference views. Both share progress and show up to 60 rows per page. Groups match value, footprint, model (MPN with comment fallback) and board side. Missing fields may group distinct parts together.
+- Search by reference or specification. Each matching group shows total, placed and remaining counts. The unplaced filter hides completed groups. Select a group to highlight its members on the board. Choose **下一颗** or press N to locate the next unplaced member. Use Tab and Enter to operate buttons. Placement marks one part at a time.
+- BOM CSV and HTML reports cover the full board and list remaining references per group. Open the snapshot offline to print or save as PDF. Use JSON backups to resume work. The regular placement CSV's current-list scope includes all matching pages, expanding matched groups and respecting the unplaced filter.
+
 ## Install
 
 ### As a DeepSeek Harness skill (recommended)
@@ -142,8 +148,10 @@ def parse(root, out_dir=None, **opts) -> dict:  # raw canonical dict
 ## Tests
 
 ```bash
+npm install --no-save --no-package-lock playwright@1.56.1
+./node_modules/.bin/playwright install --only-shell chromium
 python3 tests/test_cli.py          # CLI + olefile
-./tests/run_all.sh                 # builds every bundled fixture through every backend
+./tests/run_all.sh                 # builds six bundled fixtures across four backends
 ./tests/run_all.sh --verify        # Node + Playwright Chromium (desktop + mobile)
 ./tests/fetch_fixtures.sh          # download the third-party boards/gerbers (see tests/fixtures/*/PROVENANCE.md)
 ```
@@ -152,6 +160,17 @@ Bundled fixtures are either synthesised by this project or MIT-licensed
 ([`Daaga1.3V.epro`](https://github.com/enkhbold470/epro2kicad)); GPL/unlicensed real boards are
 **not** redistributed here — `fetch_fixtures.sh` downloads them for local regression runs, and each
 `PROVENANCE.md` records the exact source, commit and licence.
+
+### Large-board benchmark
+
+CI runs offline Chromium regression and large-board checks alongside Python 3.9 and 3.12. Compare the first V2 revision with the current viewer from the repo root. The synthetic board has 5,000 resistors, 10,000 pads and 100 groups. Headless Chromium at 1440×900 switches from 100k to 0603 (all parts), then alternates clicks on R2 and R3. The median of nine runs after two warm-ups includes synchronous layout and excludes later paint. CI asserts pagination, counts and selection and logs timings without a speed threshold.
+
+```bash
+base=$(mktemp -d)
+git archive ddb364b scripts/build_html.py scripts/assets | tar -x -C "$base"
+node tests/benchmark.mjs "$base"
+node tests/benchmark.mjs
+```
 
 ## Limitations
 
