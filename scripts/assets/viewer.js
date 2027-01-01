@@ -117,7 +117,7 @@
       S.tx += (W - oldW) / 2;
       S.ty += (H - oldH) / 2;
       // ... and if the whole board was on screen, keep it that way
-      if (S.fitZoom && S.z <= S.fitZoom * 1.03) { fit(); return; }
+      if (!S.sel && S.fitZoom && S.z <= S.fitZoom * 1.03) { fit(); return; }
     }
     draw();
   }

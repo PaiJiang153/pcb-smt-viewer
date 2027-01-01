@@ -102,6 +102,19 @@ async function progress() {
   await page.close();
 }
 
+async function smallBoard() {
+  const page = await open(true);
+  await page.tap('[data-d="R1"] .des');
+  await page.tap('#dt-more');
+  await page.waitForFunction(() => {
+    const { sel, z, tx, ty } = window.__SMT.state;
+    const canvas = document.querySelector('#cv');
+    return Math.abs(sel.cx * z + tx - canvas.clientWidth / 2) < 1 &&
+      Math.abs(ty - sel.cy * z - canvas.clientHeight / 2) < 1;
+  });
+  await page.close();
+}
+
 async function revisedBoard() {
   const page = await open();
   await page.click('[data-d="R1"] input');
@@ -173,6 +186,7 @@ async function layout(mobile) {
 try {
   await copyFile(path.join(root, 'disp_kicad/simple_贴片定位图.html'), html);
   await progress();
+  await smallBoard();
   await revisedBoard();
   await copyFile(path.join(root, 'disp_easyeda_pro/Daaga1.3V_贴片定位图.html'), html);
   await layout(false);
