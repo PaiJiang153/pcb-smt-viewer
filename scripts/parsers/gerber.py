@@ -1807,12 +1807,15 @@ def _component_bb_from_pads(comps, top_pads, bottom_pads):
         pad["c"] = ci
         owned.setdefault(ci, []).append(pad)
     for ci, pads in owned.items():
-        comps[ci]["np"] = len(pads)
-        comps[ci]["bb"] = [
-            common.rnd(min(p["x"] - p["w"] / 2 for p in pads)),
-            common.rnd(min(p["y"] - p["h"] / 2 for p in pads)),
-            common.rnd(max(p["x"] + p["w"] / 2 for p in pads)),
-            common.rnd(max(p["y"] + p["h"] / 2 for p in pads)),
+        c = comps[ci]
+        cx, cy = c["x"], c["y"]
+        c["np"] = len(pads)
+        # The placement anchor must remain clickable even for offset flashes.
+        c["bb"] = [
+            common.rnd(min(cx, min(p["x"] - p["w"] / 2 for p in pads))),
+            common.rnd(min(cy, min(p["y"] - p["h"] / 2 for p in pads))),
+            common.rnd(max(cx, max(p["x"] + p["w"] / 2 for p in pads))),
+            common.rnd(max(cy, max(p["y"] + p["h"] / 2 for p in pads))),
         ]
 
 

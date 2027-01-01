@@ -42,6 +42,18 @@ async function test(mode, mobile) {
   await page.goto(url);
   await page.waitForFunction(() => window.__SMT_READY);
 
+  if (mode === 'gerber') {
+    // SW2 has an offset copper flash. The placement anchor must be selectable.
+    const sw = components.find(c => c.d === 'SW2');
+    const position = await page.evaluate(({ x, y }) => {
+      const { z, tx, ty } = window.__SMT.state;
+      return { x: x * z + tx, y: ty - y * z };
+    }, sw);
+    const canvas = page.locator('#cv');
+    if (mobile) await canvas.tap({ position });
+    else await canvas.click({ position });
+    assert.equal(await page.evaluate(() => window.__SMT.state.sel?.d), 'SW2');
+  }
   if (mode === 'kicad') {
     await page.fill('#search', 'J4');
     await activate('[data-d="J4"] .des');
