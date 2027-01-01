@@ -1,6 +1,7 @@
 """Exercise the public commands, including the legacy Altium entry point."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,14 @@ class ViewerCLI(unittest.TestCase):
             self.assertIn('"title":"Test Board"', page)
             self.assertNotRegex(page, r'/\*__(CSS|JS|DATA)__\*/|<script[^>]+src=|<link[^>]+href=')
             self.assertFalse(list(out.glob("*.md")))
+
+            board = json.loads(data.read_text(encoding="utf-8"))
+            board["pads"][0]["w"] += 0.1
+            data.write_text(json.dumps(board), encoding="utf-8")
+            cli("build_html.py", data, html, "--title", "Test Board", "--no-readme")
+            board_id = re.compile(r'"boardId":"([0-9a-f]+)"')
+            self.assertNotEqual(board_id.search(page).group(1),
+                                board_id.search(html.read_text(encoding="utf-8")).group(1))
 
 
 if __name__ == "__main__":

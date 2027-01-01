@@ -28,7 +28,14 @@ def build(data, html_out, title=None):
     # Ignore parser metadata (source paths, timestamps) and component order.
     fields = ("d", "side", "x", "y", "rot", "fp", "value", "val", "comment", "mpn")
     parts = sorted(json.dumps([c.get(k) for k in fields]) for c in data.get("components", []))
-    identity = json.dumps([data.get("title"), data.get("bbox"), parts])
+    # Resolve pad ownership before sorting so reordering parts preserves the ID.
+    owners = [c.get("d") for c in data.get("components", [])]
+    pads = []
+    for pad in data.get("pads", []):
+        index = pad.get("c")
+        owner = owners[index] if isinstance(index, int) and 0 <= index < len(owners) else None
+        pads.append(json.dumps(dict(pad, c=owner), sort_keys=True))
+    identity = json.dumps([data.get("title"), data.get("bbox"), parts, sorted(pads)])
     board_id = hashlib.sha256(identity.encode()).hexdigest()
     payload = json.dumps(dict(data, boardId=board_id), ensure_ascii=False, separators=(",", ":"))
     # make the JSON payload safe inside <script>
