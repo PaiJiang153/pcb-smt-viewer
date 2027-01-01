@@ -473,8 +473,10 @@ def build_data(pcb_path, sch_path, title=None, spur_trim=True, verbose=True):
 
     # ---- components ----------------------------------------------------
     comps = []
+    sheets = []
     for rec in text_records(stream("Components6/Data")):
         d = props(rec)
+        sheets.append(d.get("SOURCEHIERARCHICALPATH", "").casefold())
         des = (d.get("SOURCEDESIGNATOR") or d.get("NAME") or "").strip()
         comps.append({
             "d": des or "?",
@@ -489,23 +491,35 @@ def build_data(pcb_path, sch_path, title=None, spur_trim=True, verbose=True):
 
     # ---- schematic parameters (optional) -------------------------------
     if sch_path and os.path.exists(sch_path):
-        try:
-            params = read_schdoc_params(sch_path)
-            by_des = {c["d"]: c for c in comps}
-            hit = 0
-            for des, prm in params.items():
-                c = by_des.get(des)
-                if not c:
-                    continue
-                c["comment"] = prm.get("Comment", "")
-                c["value"] = prm.get("Value", "")
-                c["mpn"] = prm.get("ManufacturerPartNumber", "")
-                hit += 1
-            stats["sch_matched"] = hit
-            if hit < len(comps):
-                warnings.append("%d 个元件没有在原理图里匹配到参数" % (len(comps) - hit))
-        except Exception as exc:
-            warnings.append("SchDoc 解析失败：%s" % exc)
+        # Multiple sibling sheets can have different parameters for the same
+        # reference. Prefer the sheet explicitly named by the PCB record.
+        folder = os.path.dirname(os.path.abspath(sch_path))
+        paths = {}
+        for name in os.listdir(folder):
+            stem, ext = os.path.splitext(name)
+            if ext.casefold() == ".schdoc" and stem.casefold() in sheets:
+                paths[stem.casefold()] = os.path.join(folder, name)
+        params = {}
+        for path in sorted(set(paths.values()) | {sch_path}):
+            try:
+                params[path] = read_schdoc_params(path)
+            except Exception as exc:
+                warnings.append("SchDoc 解析失败：%s: %s" % (os.path.basename(path), exc))
+        hit = 0
+        for c, sheet in zip(comps, sheets):
+            path = paths.get(sheet, sch_path)
+            prm = params.get(path, {}).get(c["d"])
+            if prm is None:
+                continue
+            value = prm.get("Value", "")
+            comment = prm.get("Comment", "")
+            c["value"] = value
+            c["comment"] = value if comment.casefold() == "=value" else comment
+            c["mpn"] = prm.get("ManufacturerPartNumber", "").strip() or prm.get("MPN", "")
+            hit += 1
+        stats["sch_matched"] = hit
+        if hit < len(comps):
+            warnings.append("%d 个元件没有在原理图里匹配到参数" % (len(comps) - hit))
     else:
         warnings.append("没有原理图(.SchDoc)，型号/值列将为空")
 

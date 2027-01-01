@@ -162,6 +162,8 @@ Bundled fixtures are either synthesised by this project or MIT-licensed
 **not** redistributed here — `fetch_fixtures.sh` downloads them for local regression runs, and each
 `PROVENANCE.md` records the exact source, commit and licence.
 
+See the [real-board acceptance tests](tests/real/README.md) for pinned KiCad, Altium and Gerber sources, attribution, source comparisons and offline browser reproduction.
+
 ### Large-board benchmark
 
 CI runs offline Chromium regression and large-board checks alongside Python 3.9 and 3.12. Compare the first V2 revision with the current viewer from the repo root. The synthetic board has 5,000 resistors, 10,000 pads and 100 groups. Headless Chromium at 1440×900 switches from 100k to 0603 (all parts), then alternates clicks on R2 and R3. The median of nine runs after two warm-ups includes synchronous layout and excludes later paint. CI asserts pagination, counts and selection and logs timings without a speed threshold.

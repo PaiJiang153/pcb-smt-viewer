@@ -1,0 +1,27 @@
+[
+  {
+    "repo": "CIRCUITSTATE/Mitayi-Pico-D1",
+    "commit": "8411224b5795dd74843ff87e8ead096f1e13e11d",
+    "files": {
+      "Mitayi-Pico-D1.kicad_pcb": "df7e0f045b8fc5a96c77c76c01c3690a558eed66"
+    }
+  },
+  {
+    "repo": "mfolejewski/Polanduino",
+    "commit": "8ffaca2cfd2a05c155788f30f08c495dbedbc06a",
+    "files": {
+      "Manufacturing files (v1)/CAM Files/Polanduino_v1-RoundHoles-NonPlated.TXT": "ceaec47c100880b032bd2d44c7925edc1c4d6264",
+      "Manufacturing files (v1)/CAM Files/Polanduino_v1-RoundHoles-Plated.TXT": "1eb2bb9338db8cc5bc1e9295348edeb39a656333",
+      "Manufacturing files (v1)/CAM Files/Polanduino_v1-SlotHoles-Plated.TXT": "352a34b76a509de8967b3afc388721cdb14880e0",
+      "Manufacturing files (v1)/CAM Files/Polanduino_v1.GBL": "759087f3b3f44ccfe41bd3a967c16d9e5b3292ac",
+      "Manufacturing files (v1)/CAM Files/Polanduino_v1.GBO": "15a325bfe7e8cf25a4bb2bbc70afc60398dc8100",
+      "Manufacturing files (v1)/CAM Files/Polanduino_v1.GM1": "de1302fd9fdb3cf561a390acc82388b7381a080e",
+      "Manufacturing files (v1)/CAM Files/Polanduino_v1.GTL": "da62a45e19f979afe3201c7099520f9312cf6f93",
+      "Manufacturing files (v1)/CAM Files/Polanduino_v1.GTO": "9215e86237af0f875e0617fc4a0ac8c1a98e4444",
+      "Manufacturing files (v1)/Pick & Place/Pick Place for Polanduino_v1.csv": "4b7defd51393b18e4f770d24baed032990a561fe",
+      "source files (v1)/Altium Designer/Polanduino_v1.PcbDoc": "39c5a8b4bdcea3aa76608146279af4438f2bd77c",
+      "source files (v1)/Altium Designer/[01] MCU.SchDoc": "73639401752fd4500bb7d72d62a9168efd8c8079",
+      "source files (v1)/Altium Designer/[02] Arduino.SchDoc": "fb4bc28ad2ce55f8dc00df8bd9cad1657e346206"
+    }
+  }
+]
