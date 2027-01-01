@@ -915,6 +915,7 @@
   $('#page-next').onclick = () => showPage(pageIndex + 1);
 
   function syncSelection() {
+    const followCheckbox = document.activeElement.matches('#list .sel input.chk');
     const i = entries.indexOf(selectedEntry());
     if (i >= 0 && Math.floor(i / pageSize) !== pageIndex) showPage(Math.floor(i / pageSize));
     const previous = listEl.querySelector('.sel');
@@ -922,6 +923,7 @@
     if (i >= 0) {
       const row = listEl.children[i % pageSize];
       row.classList.add('sel');
+      if (followCheckbox && !S.bom) row.querySelector('input.chk').focus({ preventScroll: true });
       row.scrollIntoView({ block: 'nearest' });
     }
   }

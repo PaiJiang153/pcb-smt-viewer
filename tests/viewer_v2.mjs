@@ -239,8 +239,15 @@ async function layout(mobile) {
     assert.equal(await page.isChecked('#tg-grid'), false);
     await activate('#layers-btn');
   }
-  await activate('#dt-check');
+  if (mobile) await activate('#dt-check');
+  else await page.click('[data-d="R14"] input');
   await page.waitForFunction(() => window.__SMT.state.sel.d !== 'R14');
+  if (!mobile) {
+    await page.keyboard.press('Space');
+    assert.ok(await page.isChecked('[data-d="R14"] input'));
+    assert.equal(await page.locator('.row input:checked').count(), 2);
+    await page.keyboard.press('Space');
+  }
   await activate('#only-unplaced');
   assert.equal(await page.locator('[data-d="R14"]').count(), 0);
   await activate('#only-unplaced');
