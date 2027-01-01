@@ -169,6 +169,9 @@ async function revisedBoard() {
   await page.click('[data-d="R1"] input');
   const data = JSON.parse(await readFile(path.join(root, 'disp_kicad/pcb_data.json'), 'utf8'));
   const part = data.components.find(c => c.d === 'C1');
+  data.components[0].mpn = '   ';
+  data.components[0].value = '10k';
+  data.components[0].comment = '=A1,"B"\rbackup';
   part.value = '1µF';
   part.comment = '=A1,"B"\rtest';
   part.rot = -22.5;
@@ -179,6 +182,9 @@ async function revisedBoard() {
   execFileSync(process.env.PYTHON || 'python3', ['scripts/build_html.py', input, html, '--no-readme']);
   await page.reload();
   assert.equal(await page.innerText('#ptext'), '0 / 3');
+  await page.fill('#search', 'R1');
+  const [fallback] = await checkBoard(page, 'filtered', 1);
+  assert.ok(fallback.includes(`"'=A1,""B""\rbackup"`));
   await page.fill('#search', '1uf');
   const [row] = await checkBoard(page, 'filtered', 1);
   assert.ok(row.includes(`1µF,"'=中文,""电容""\n<img src=x>",`));

@@ -827,7 +827,7 @@
     c.search = normalize([c.key, c.disp, c.comment, c.val, c.mpn, c.fp, c.n].join(' '));
     c.ref = normalize(c.key);
     const value = String(c.value || c.val || c.comment || '').trim();
-    const model = String(c.mpn || c.comment || '').trim();
+    const model = String(c.mpn || '').trim() || String(c.comment || '').trim();
     const fp = String(c.fp || '').trim();
     const key = JSON.stringify([value, fp, model, c.side]);
     if (!groupByKey.has(key)) {
