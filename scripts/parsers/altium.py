@@ -494,11 +494,20 @@ def build_data(pcb_path, sch_path, title=None, spur_trim=True, verbose=True):
         # Multiple sibling sheets can have different parameters for the same
         # reference. Prefer the sheet explicitly named by the PCB record.
         folder = os.path.dirname(os.path.abspath(sch_path))
+        named_sheets = set(sheets) - {""}
         paths = {}
-        for name in os.listdir(folder):
-            stem, ext = os.path.splitext(name)
-            if ext.casefold() == ".schdoc" and stem.casefold() in sheets:
-                paths[stem.casefold()] = os.path.join(folder, name)
+        exact_paths = {}
+        # For bare stems, sorting puts .SchDoc after .sch for the same name.
+        for name in sorted(os.listdir(folder), key=str.casefold):
+            filename = name.casefold()
+            stem, ext = os.path.splitext(filename)
+            if ext in SCH_EXTS:
+                path = os.path.join(folder, name)
+                if stem in named_sheets:
+                    paths[stem] = path
+                if filename in named_sheets:
+                    exact_paths[filename] = path
+        paths.update(exact_paths)
         params = {}
         for path in sorted(set(paths.values()) | {sch_path}):
             try:

@@ -27,32 +27,42 @@ class ViewerCLI(unittest.TestCase):
             self.assertRegex(formats, r"(?m)^\s+" + backend + r"\s")
         self.assertIn("--format", cli("altium2viewer.py", "--help"))
 
-    def test_altium_does_not_borrow_parameters_for_a_missing_named_sheet(self):
+    def test_altium_matches_named_sheets_and_warns_when_missing(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         self.addCleanup(sys.path.pop, 0)
         from parsers import altium
 
-        # The available sheet has both references, but only R2 has no source
-        # sheet in the PCB record and can use the single-sheet fallback.
+        # Only R2 has no source sheet and can use the default schematic.
+        # R3 and R4 name the legacy .sch sheet with and without its extension.
         rows = [b"|SOURCEDESIGNATOR=R1|SOURCEHIERARCHICALPATH=Missing|\0",
-                b"|SOURCEDESIGNATOR=R2|\0"]
+                b"|SOURCEDESIGNATOR=R2|\0",
+                b"|SOURCEDESIGNATOR=R3|SOURCEHIERARCHICALPATH=Legacy.sch|\0",
+                b"|SOURCEDESIGNATOR=R4|SOURCEHIERARCHICALPATH=Legacy|\0"]
         components = b"".join(struct.pack("<I", len(row)) + row for row in rows)
-        parameters = {"R1": {"Value": "1k", "MPN": "WRONG"},
-                      "R2": {"Value": "2k", "MPN": "KNOWN"}}
+        parameters = {
+            "Available.SchDoc": {"R1": {"Value": "1k", "MPN": "WRONG"},
+                                 "R2": {"Value": "2k", "MPN": "KNOWN"}},
+            "Legacy.SCH": {"R3": {"Value": "3k", "MPN": "LEGACY3"},
+                           "R4": {"Value": "4k", "MPN": "LEGACY4"}},
+        }
         with tempfile.TemporaryDirectory() as tmp:
             sch = Path(tmp) / "Available.SchDoc"
             sch.touch()
+            sch.with_name("Legacy.SCH").touch()
             with patch.object(altium.olefile, "OleFileIO") as pcb, \
-                    patch.object(altium, "read_schdoc_params", return_value=parameters):
+                    patch.object(altium, "read_schdoc_params",
+                                 side_effect=lambda path: parameters[Path(path).name]):
                 pcb.return_value.openstream.side_effect = (
                     lambda name: io.BytesIO(
                         components if name == "Components6/Data" else b""))
                 board = altium.build_data("board.PcbDoc", str(sch))
-        r1, r2 = board["components"]
+        r1, r2, r3, r4 = board["components"]
         self.assertFalse(r1.get("mpn"))
         self.assertFalse(r1.get("value"))
         self.assertEqual((r2["value"], r2["mpn"]), ("2k", "KNOWN"))
-        self.assertEqual(board["meta"]["stats"]["sch_matched"], 1)
+        self.assertEqual((r3.get("value"), r3.get("mpn")), ("3k", "LEGACY3"))
+        self.assertEqual((r4.get("value"), r4.get("mpn")), ("4k", "LEGACY4"))
+        self.assertEqual(board["meta"]["stats"]["sch_matched"], 3)
         self.assertTrue(any("1 个元件没有在原理图里匹配到参数" in w
                             for w in board["meta"]["warnings"]))
 
